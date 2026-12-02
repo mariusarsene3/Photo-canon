@@ -123,11 +123,15 @@ export const AvantApres: React.FC<Props> = (props) => {
   const posZ = interpolate(arrive, [0, 1], [-2200, 0]);
   const posY = props.afficherReglages ? -eclate * H * (vertical ? 0.06 : 0.1) : eclate * H * 0.06;
 
-  const couvre = Math.max(W / cardW, H / cardH);
-  const kenBurns = interpolate(f, [T.finalDebut, DURATION], [1, 1.08]);
+  // Plan final : la photo entière, sans recadrage, au-dessus du texte « APRÈS »
+  const zoneHaut = H * (vertical ? 0.12 : 0.05);
+  const zoneH = H * (vertical ? 0.6 : 0.6);
+  const ajuste = Math.min((W * 0.92) / cardW, zoneH / cardH);
+  const decalFinal = zoneHaut + zoneH / 2 - (H / 2 - (vertical ? H * 0.02 : 0));
+  const kenBurns = interpolate(f, [T.finalDebut, DURATION], [1, 1.03]);
   const echelle =
-    interpolate(eclate, [0, 1], [1, props.afficherReglages ? 0.62 : 0.72]) * interpolate(plein, [0, 1], [1, couvre]) * (plein > 0 ? kenBurns : 1);
-  const rayon = interpolate(plein, [0, 1], [26, 0]);
+    interpolate(eclate, [0, 1], [1, props.afficherReglages ? 0.62 : 0.72]) * interpolate(plein, [0, 1], [1, ajuste]) * (plein > 0 ? kenBurns : 1);
+  const rayon = interpolate(plein, [0, 1], [26, 18]);
 
   /* ---------- Balayage avant / après ---------- */
   const p = kf(f, [
@@ -165,7 +169,7 @@ export const AvantApres: React.FC<Props> = (props) => {
   return (
     <AbsoluteFill style={{ backgroundColor: "#07070a", fontFamily: "Inter, sans-serif", overflow: "hidden" }}>
       {/* Fond : la photo finale très floutée, pour l'ambiance colorée */}
-      <AbsoluteFill style={{ opacity: interpolate(p, [0, 1], [0.35, 0.6]) * (1 - plein) }}>
+      <AbsoluteFill style={{ opacity: interpolate(p, [0, 1], [0.35, 0.6]) }}>
         <Img
           src={staticFile(props.avant)}
           style={{ ...cover, filter: "blur(80px) saturate(1.3)", transform: "scale(1.4)", opacity: 1 - p }}
@@ -204,7 +208,7 @@ export const AvantApres: React.FC<Props> = (props) => {
             width: cardW,
             height: cardH,
             transformStyle: "preserve-3d",
-            transform: `translateX(${eclate * W * (props.afficherReglages ? 0.07 : 0)}px) translateY(${posY}px) translateZ(${posZ}px) rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${echelle})`,
+            transform: `translateY(${plein * decalFinal}px) translateX(${eclate * W * (props.afficherReglages ? 0.07 : 0)}px) translateY(${posY}px) translateZ(${posZ}px) rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${echelle})`,
           }}
         >
           {/* Ombre portée */}
