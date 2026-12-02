@@ -32,9 +32,12 @@ export type Props = {
   infoBrute: string;
   /** Curseurs façon Lightroom qui s'animent pendant la vue éclatée */
   reglages: Reglage[];
+  /** Afficher le panneau de curseurs pendant la vue éclatée */
+  afficherReglages: boolean;
 };
 
 export const schemaDefaults: Props = {
+  afficherReglages: false,
   avant: "avant.jpg",
   apres: "apres.jpg",
   ratio: 0.8,
@@ -118,12 +121,12 @@ export const AvantApres: React.FC<Props> = (props) => {
     (f < T.aplat ? flotte * 1.4 : 0);
   const rotZ = interpolate(arrive, [0, 1], [-10, -3]) * kf(f, [[T.introFin, 1], [T.aplat, 0]]) - eclate * 34;
   const posZ = interpolate(arrive, [0, 1], [-2200, 0]);
-  const posY = -eclate * H * (vertical ? 0.06 : 0.1);
+  const posY = props.afficherReglages ? -eclate * H * (vertical ? 0.06 : 0.1) : eclate * H * 0.06;
 
   const couvre = Math.max(W / cardW, H / cardH);
   const kenBurns = interpolate(f, [T.finalDebut, DURATION], [1, 1.08]);
   const echelle =
-    interpolate(eclate, [0, 1], [1, 0.62]) * interpolate(plein, [0, 1], [1, couvre]) * (plein > 0 ? kenBurns : 1);
+    interpolate(eclate, [0, 1], [1, props.afficherReglages ? 0.62 : 0.72]) * interpolate(plein, [0, 1], [1, couvre]) * (plein > 0 ? kenBurns : 1);
   const rayon = interpolate(plein, [0, 1], [26, 0]);
 
   /* ---------- Balayage avant / après ---------- */
@@ -201,7 +204,7 @@ export const AvantApres: React.FC<Props> = (props) => {
             width: cardW,
             height: cardH,
             transformStyle: "preserve-3d",
-            transform: `translateX(${eclate * W * 0.07}px) translateY(${posY}px) translateZ(${posZ}px) rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${echelle})`,
+            transform: `translateX(${eclate * W * (props.afficherReglages ? 0.07 : 0)}px) translateY(${posY}px) translateZ(${posZ}px) rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${echelle})`,
           }}
         >
           {/* Ombre portée */}
@@ -251,7 +254,7 @@ export const AvantApres: React.FC<Props> = (props) => {
                     right: cardW + 30,
                     top: cardH * 0.5 - 30,
                     flexDirection: "row-reverse",
-                    opacity: ecart,
+                    opacity: props.afficherReglages ? ecart : 0,
                     color: "white",
                     fontSize: cardW * 0.09,
                     fontWeight: 800,
@@ -359,7 +362,7 @@ export const AvantApres: React.FC<Props> = (props) => {
       <Titre f={f} W={W} H={H} titre={props.titre} plein={plein} eclate={eclate} />
 
       {/* Panneau de curseurs façon Lightroom */}
-      <Panneau f={f} W={W} H={H} reglages={props.reglages} eclate={eclate} vertical={vertical} />
+      {props.afficherReglages && <Panneau f={f} W={W} H={H} reglages={props.reglages} eclate={eclate} vertical={vertical} />}
 
       {/* Plan final */}
       <Final f={f} W={W} H={H} plein={plein} pseudo={props.pseudo} avant={props.avant} />
