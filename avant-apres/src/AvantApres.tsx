@@ -83,7 +83,7 @@ export const AvantApres: React.FC<Props> = (props) => {
   const vertical = H / W > 1.5;
 
   // Taille de la carte photo : tient dans le cadre quel que soit le ratio
-  const maxW = W * 0.8;
+  const maxW = W * 0.88;
   const maxH = H * (vertical ? 0.56 : 0.66);
   const cardW = Math.min(maxW, maxH * props.ratio);
   const cardH = cardW / props.ratio;
@@ -151,10 +151,11 @@ export const AvantApres: React.FC<Props> = (props) => {
   const reflet = interpolate(f, [20, 95], [-60, 160], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
 
   const calques = [
-    { src: props.avant, filtre: "none", nom: "Photo brute" },
-    { src: props.avant, filtre: "brightness(1.22) contrast(1.15)", nom: "Lumière" },
-    { src: props.apres, filtre: "saturate(0.55)", nom: "Couleurs" },
-    { src: props.apres, filtre: "none", nom: "Final" },
+    // Les calques du milieu mélangent progressivement l'avant et l'après
+    { src: props.avant, melange: 0, nom: "Photo brute" },
+    { src: props.avant, melange: 0.35, nom: "Lumière" },
+    { src: props.avant, melange: 0.7, nom: "Couleurs" },
+    { src: props.apres, melange: 0, nom: "Final" },
   ];
   const ESPACE = cardW * 0.15;
 
@@ -240,7 +241,8 @@ export const AvantApres: React.FC<Props> = (props) => {
                     boxShadow: eclate > 0.01 ? `0 30px 60px rgba(0,0,0,${0.45 * eclate})` : undefined,
                   }}
                 >
-                  <Img src={staticFile(c.src)} style={{ ...cover, filter: c.filtre }} />
+                  <Img src={staticFile(c.src)} style={cover} />
+                  {c.melange > 0 && <Img src={staticFile(props.apres)} style={{ ...cover, opacity: c.melange }} />}
                 </div>
                 {/* Étiquette du calque, posée dans l'espace 3D */}
                 <div
