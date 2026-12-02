@@ -1,5 +1,6 @@
 import { Composition } from "remotion";
 import { AvantApres, DURATION, Props, schemaDefaults } from "./AvantApres";
+import { EPURE_DURATION, Epure } from "./Epure";
 
 const retoucheSombre: Props["reglages"] = [
   { label: "Exposition", de: 0, a: -0.9, min: -2, max: 2 },
@@ -39,10 +40,25 @@ export const Root = () => (
       <Composition key={"demo" + f.suffixe} id={"AvantApres" + f.suffixe} component={AvantApres} durationInFrames={DURATION} fps={30} width={f.width} height={f.height} defaultProps={schemaDefaults} />
     ))}
     {formats.map((f) => (
-      <Composition key={"t" + f.suffixe} id={"Tractions" + f.suffixe} component={AvantApres} durationInFrames={DURATION} fps={30} width={f.width} height={f.height} defaultProps={tractions} />
+      <Composition key={"t" + f.suffixe} id={"Tractions3D" + f.suffixe} component={AvantApres} durationInFrames={DURATION} fps={30} width={f.width} height={f.height} defaultProps={tractions} />
     ))}
     {formats.map((f) => (
-      <Composition key={"p" + f.suffixe} id={"Panatta" + f.suffixe} component={AvantApres} durationInFrames={DURATION} fps={30} width={f.width} height={f.height} defaultProps={panatta} />
+      <Composition key={"p" + f.suffixe} id={"Panatta3D" + f.suffixe} component={AvantApres} durationInFrames={DURATION} fps={30} width={f.width} height={f.height} defaultProps={panatta} />
     ))}
+    {/* Version épurée : sobre, sans effets */}
+    {[tractions, panatta].map((photo, i) =>
+      formats.map((f) => (
+        <Composition
+          key={"e" + i + f.suffixe}
+          id={(i === 0 ? "Tractions" : "Panatta") + f.suffixe}
+          component={Epure}
+          durationInFrames={EPURE_DURATION}
+          fps={30}
+          width={f.width}
+          height={f.height}
+          defaultProps={{ avant: photo.avant, apres: photo.apres, ratio: photo.ratio, pseudo: photo.pseudo }}
+        />
+      )),
+    )}
   </>
 );
