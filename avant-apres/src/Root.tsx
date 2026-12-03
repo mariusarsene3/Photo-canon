@@ -1,6 +1,7 @@
 import { Composition } from "remotion";
 import { AvantApres, DURATION, Props, schemaDefaults } from "./AvantApres";
 import { EPURE_DURATION, Epure } from "./Epure";
+import { P7_DURATION, PromoP7 } from "./PromoP7";
 
 const retoucheSombre: Props["reglages"] = [
   { label: "Exposition", de: 0, a: -0.9, min: -2, max: 2 },
@@ -60,5 +61,9 @@ export const Root = () => (
         />
       )),
     )}
+    {/* Promo produit P7 MultiPry */}
+    {formats.map((f) => (
+      <Composition key={"p7" + f.suffixe} id={"PromoP7" + f.suffixe} component={PromoP7} durationInFrames={P7_DURATION} fps={30} width={f.width} height={f.height} />
+    ))}
   </>
 );
