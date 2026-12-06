@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 
-const VERSION = '1.2';
+const VERSION = '1.3';
 const USES = [
   ['reseaux', 'Réseaux sociaux (Instagram, Facebook…)'],
   ['site', 'Site internet'],
@@ -29,6 +29,8 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const frDate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
 const frStamp = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const dureeLabel = k => (DUREES.find(x => x[0] === k) || DUREES[2])[1];
+const frDay = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const expiry = (s, p) => { const d = new Date(p.at); d.setFullYear(d.getFullYear() + Number(s.duree || 5)); return d; };
 
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.k); toast.k = setTimeout(() => t.classList.remove('show'), 3200); }
 
@@ -92,12 +94,17 @@ function sheetHTML(s, p, signed) {
 }
 
 /* ---------- PDF ---------- */
-function makePdf(s, p) {
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }), d = docParts(s, p);
+const newDoc = () => new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+function makePdf(s, p) { const doc = newDoc(); drawAuth(doc, s, p); doc.setProperties({ title: "Autorisation de droit à l'image – " + p.nom, creator: 'Feu vert' }); return doc.output('blob'); }
+function makeSeancePdf(s) {
+  const doc = newDoc(), list = signsOf(s.id).slice().sort((a, b) => (a.mineur ? a.enfant : a.nom).localeCompare(b.mineur ? b.enfant : b.nom, 'fr'));
+  list.forEach((p, i) => { if (i) doc.addPage(); drawAuth(doc, s, p); });
+  doc.setProperties({ title: "Autorisations de droit à l'image – " + s.nom, creator: 'Feu vert' }); return doc.output('blob');
+}
+function drawAuth(doc, s, p) {
+  const d = docParts(s, p);
   const W = 210, M = 20, TW = W - 2 * M; let y = 24;
   const para = (t, size = 11, style = 'normal', gap = 4) => { doc.setFont('helvetica', style); doc.setFontSize(size); const L = doc.splitTextToSize(t, TW); doc.text(L, M, y); y += L.length * size * .42 + gap; };
-  doc.setProperties({ title: "Autorisation de droit à l'image – " + p.nom, creator: 'Feu vert' });
   const hex = (s.color || '#111111').replace('#', ''), rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) || 0);
   if (s.logo) {
     try { const pr = doc.getImageProperties(s.logo), h = 14, w = Math.min(60, h * pr.width / pr.height); doc.addImage(s.logo, 'PNG', M, y - 10, w, w * pr.height / pr.width, undefined, 'FAST'); y += 10; } catch (e) {}
@@ -117,8 +124,7 @@ function makePdf(s, p) {
   if (p.email) doc.text(p.email, M, y + (p.mineur ? 15 : 10));
   try { doc.addImage(p.sig, 'PNG', W - M - 70, y - 6, 70, 22, undefined, 'FAST'); } catch (e) {}
   y += 28; doc.setFontSize(8.5); doc.setTextColor(120);
-  doc.text(doc.splitTextToSize(`Signature électronique simple recueillie sur l'appareil de ${s.structure}. Référence ${p.id}. Document généré par Feu vert.`, TW), M, y);
-  return doc.output('blob');
+  doc.text(doc.splitTextToSize(`Signature électronique simple recueillie sur l'appareil de ${s.structure}. Valable jusqu'au ${frDay(expiry(s, p))}. Référence ${p.id}. Document généré par Feu vert.`, TW), M, y);
 }
 const pdfName = (s, p) => `Autorisation-${p.nom.replace(/[^\p{L}\p{N}]+/gu, '-')}-${s.date || ''}.pdf`;
 function downloadBlob(blob, name) {
@@ -135,6 +141,43 @@ async function deliver(pid, mode) {
     try { await navigator.share({ files: [new File([blob], name, { type: 'application/pdf' })], title: "Autorisation de droit à l'image" }); }
     catch (e) { if (e && e.name !== 'AbortError') downloadBlob(blob, name); }
   } else downloadBlob(blob, name);
+}
+
+async function sendFile(blob, name, type) {
+  if (canShareFiles()) {
+    try { await navigator.share({ files: [new File([blob], name, { type })], title: name }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  downloadBlob(blob, name);
+}
+const slug = v => String(v).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+function seanceCsv(s) {
+  const uses = USES.filter(u => s.uses.includes(u[0]));
+  const cell = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['Personne photographiée', 'Signataire', 'Statut', 'Signé le', 'E-mail', 'Valable jusqu\'au', ...uses.map(u => u[1].split(' (')[0])];
+  const rows = [], seen = new Set();
+  rosterStatus(s).forEach(r => { if (r.sign) seen.add(r.sign.id); rows.push(r.sign ? line(r.sign) : [r.nom, '', 'Pas signé', '', '', '', ...uses.map(() => '')]); });
+  signsOf(s.id).filter(p => !seen.has(p.id)).forEach(p => rows.push(line(p)));
+  function line(p) { return [p.mineur ? p.enfant : p.nom, p.nom, 'Signé', frStamp(p.at), p.email || '', frDay(expiry(s, p)), ...uses.map(u => p.uses.includes(u[0]) ? 'Oui' : 'Non')]; }
+  return '\ufeff' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+}
+
+/* ---------- exemple ---------- */
+function demoSig(seed) {
+  const c = document.createElement('canvas'); c.width = 600; c.height = 200; const x = c.getContext('2d');
+  let v = seed; const r = () => (v = v * 16807 % 2147483647) / 2147483647;
+  x.strokeStyle = '#1B2A6B'; x.lineWidth = 4; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(40, 120);
+  for (let i = 0; i < 12; i++) x.quadraticCurveTo(70 + i * 38, 40 + r() * 90, 90 + i * 38, 100 + r() * 50);
+  x.moveTo(80, 160); x.lineTo(470, 150); x.stroke(); return c.toDataURL('image/png');
+}
+async function addDemo() {
+  const s = { id: uid(), created: Date.now(), demo: true, structure: 'US Mortagne Football', email: 'contact@exemple.fr', nom: 'Exemple : U11 saison 2026-2027', date: today(), lieu: 'Mortagne-au-Perche', uses: ['reseaux', 'site', 'print', 'presse'], duree: '1', zone: 'France', prix: 'gratuit', montant: '', type: 'club', public: 'enfants', logo: '', color: '#16964F',
+    roster: ['Léo Martin', 'Inès Robert', 'Tom Durand', 'Jade Bernard', 'Noah Petit'].map(nom => ({ id: uid(), nom })) };
+  await putSeance(s);
+  const t = Date.now();
+  await putSign({ id: uid(), seance: s.id, rosterId: s.roster[0].id, nom: 'Sophie Martin', mineur: true, enfant: 'Léo Martin', email: '', uses: s.uses.slice(), sig: demoSig(7), at: t - 5400e3 });
+  await putSign({ id: uid(), seance: s.id, rosterId: s.roster[1].id, nom: 'Marc Robert', mineur: true, enfant: 'Inès Robert', email: '', uses: ['reseaux', 'site', 'print'], sig: demoSig(31), at: t - 3600e3 });
+  return s;
 }
 
 /* ---------- icônes ---------- */
@@ -165,50 +208,71 @@ function installBanner() {
 }
 
 /* ---------- vues : chacune rend { top, body, dock } ---------- */
+function seanceRow(s) {
+  const n = signsOf(s.id).length, [y, m, d] = (s.date || today()).split('-').map(Number), rl = (s.roster || []).length;
+  const count = rl ? `${rosterStatus(s).filter(r => r.sign).length}/${rl} signées` : `${n} signature${n > 1 ? 's' : ''}`;
+  return `<a class="cell tap" href="#seance-${s.id}"><span class="av date"><b>${d}</b><small>${MOIS[m - 1]}</small></span><span class="grow"><span class="t">${esc(s.nom)}</span><span class="m">${s.lieu ? esc(s.lieu) + ' · ' : ''}${count}</span></span>${I.chev}</a>`;
+}
+function searchResults(q) {
+  const k = norm(q);
+  if (!k) return `<p class="section">Récentes</p><div class="group">${state.seances.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created).map(seanceRow).join('')}</div>`;
+  const ss = state.seances.filter(s => norm(s.nom + ' ' + s.lieu).includes(k));
+  const ps = state.signs.filter(p => norm(p.nom + ' ' + p.enfant).includes(k)).slice(0, 30);
+  const missing = [];
+  state.seances.forEach(s => rosterStatus(s).forEach(r => { if (!r.sign && norm(r.nom).includes(k)) missing.push([s, r]); }));
+  const pRow = p => { const s = seanceOf(p.seance); return `<a class="cell tap" href="#doc-${p.id}"><span class="av round">${esc(initials(p.mineur ? p.enfant : p.nom))}</span><span class="grow"><span class="t">${esc(p.mineur ? p.enfant : p.nom)}</span><span class="m">${s ? esc(s.nom) : ''}${p.mineur ? ' · signé par ' + esc(p.nom) : ''}</span></span>${I.chev}</a>`; };
+  const mRow = ([s, r]) => `<a class="cell tap" href="#signer-${s.id}~${r.id}"><span class="av round todo">${esc(initials(r.nom))}</span><span class="grow"><span class="t">${esc(r.nom)}</span><span class="m">${esc(s.nom)} · pas encore signé</span></span><span class="go">Faire signer</span></a>`;
+  const out = (ss.length ? `<p class="section">Séances</p><div class="group">${ss.map(seanceRow).join('')}</div>` : '')
+    + (ps.length ? `<p class="section">Autorisations</p><div class="group">${ps.map(pRow).join('')}</div>` : '')
+    + (missing.length ? `<p class="section">Pas encore signé</p><div class="group">${missing.map(mRow).join('')}</div>` : '');
+  return out || `<p class="note" style="text-align:center;margin-top:24px">Aucun résultat pour « ${esc(q)} ».</p>`;
+}
 function vHome() {
   const list = state.seances.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
   const now = new Date(), month = state.signs.filter(p => { const d = new Date(p.at); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); }).length;
-  const rows = list.map(s => {
-    const n = signsOf(s.id).length, [y, m, d] = (s.date || today()).split('-').map(Number);
-    return `<a class="cell tap" href="#seance-${s.id}"><span class="av date"><b>${d}</b><small>${MOIS[m - 1]}</small></span><span class="grow"><span class="t">${esc(s.nom)}</span><span class="m">${s.lieu ? esc(s.lieu) + ' · ' : ''}${n} signature${n > 1 ? 's' : ''}</span></span>${I.chev}</a>`;
-  }).join('');
+  const rows = list.map(seanceRow).join('');
   const empty = `<div class="empty"><div class="traffic" aria-hidden="true"><i></i><i></i><i class="g"></i></div>
     <div class="ask" style="font-size:24px">Votre première séance</div>
-    <div class="steps"><div><b>1</b>Préparez ce que vous demandez : réseaux, site, impression, durée.</div><div><b>2</b>Tendez le téléphone : la personne coche et signe du doigt.</div><div><b>3</b>Le PDF est prêt, à envoyer ou à garder.</div></div></div>`;
+    <div class="steps"><div><b>1</b>Préparez ce que vous demandez : réseaux, site, impression, durée.</div><div><b>2</b>Tendez le téléphone : la personne coche et signe du doigt.</div><div><b>3</b>Le PDF est prêt, à envoyer ou à garder.</div></div>
+    <button class="btn soft inline" id="demo" style="margin-top:22px">Voir un exemple</button></div>`;
   return {
     top: { mid: 'Séances', r: `<a class="icon-btn" href="#reglages" aria-label="Réglages">${I.gear}</a>` },
     body: `${installBanner()}<h1 class="large">Séances</h1>
       ${list.length ? `<div class="stats"><div class="stat"><b>${list.length}</b><span>séance${list.length > 1 ? 's' : ''}</span></div><div class="stat"><b>${state.signs.length}</b><span>signatures</span></div><div class="stat"><b>${month}</b><span>ce mois-ci</span></div></div>
-      <p class="section">Récentes</p><div class="group">${rows}</div>
+      <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="q" placeholder="Chercher une séance ou une personne" autocomplete="off"></label>
+      <div id="results"><p class="section">Récentes</p><div class="group">${rows}</div></div>
       <p class="note">Tout reste sur ce téléphone. Gardez les PDF ou faites une sauvegarde dans les réglages.</p>` : empty}`,
     dock: `<a class="btn" href="#nouvelle">${I.plus}Nouvelle séance</a>`
   };
 }
-function vForm() {
-  const t0 = TYPES.find(x => x[0] === (prefs.get('type') || 'photo')) || TYPES[0];
-  const uses = USES.map(([k, l]) => sw('uses', k, t0[2].includes(k), l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('');
+function vForm(e) {
+  const t0 = TYPES.find(x => x[0] === (e ? e.type : prefs.get('type')) ) || TYPES[0];
+  const on = k => e ? e.uses.includes(k) : t0[2].includes(k);
+  const val = (k, d) => esc(e ? (e[k] ?? '') : d);
+  const uses = USES.map(([k, l]) => sw('uses', k, on(k), l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('');
+  const title = e ? 'Modifier la séance' : 'Nouvelle séance';
   return {
-    top: { l: backLink('#accueil', 'Annuler'), mid: 'Nouvelle séance' },
-    body: `<h1 class="large">Nouvelle séance</h1><p class="sub">Chaque personne pourra refuser une utilisation au moment de signer.</p>
+    top: { l: backLink(e ? '#seance-' + e.id : '#accueil', 'Annuler'), mid: title },
+    body: `<h1 class="large">${title}</h1><p class="sub">${e ? 'Personne n\'a encore signé : tout peut être changé.' : 'Chaque personne pourra refuser une utilisation au moment de signer.'}</p>
     <form id="f" novalidate>
-      <p class="section">Pour</p><div class="group">${seg('type', [['photo', 'Photo'], ['club', 'Club'], ['ecole', 'École'], ['entreprise', 'Entreprise']], prefs.get('type') || 'photo')}
-        <span class="seg-title">Personnes photographiées (pour les enfants, ce sont les parents qui signent)</span>${seg('public', [['adultes', 'Adultes'], ['enfants', 'Enfants']], 'adultes')}</div>
+      <p class="section">Pour</p><div class="group">${seg('type', [['photo', 'Photo'], ['club', 'Club'], ['ecole', 'École'], ['entreprise', 'Entreprise']], t0[0])}
+        <span class="seg-title">Personnes photographiées (pour les enfants, ce sont les parents qui signent)</span>${seg('public', [['adultes', 'Adultes'], ['enfants', 'Enfants']], e ? e.public || 'adultes' : 'adultes')}</div>
       <p class="section">Vous</p><div class="group">
-        <label class="field"><span>Photographe ou structure</span><input type="text" id="structure" value="${esc(prefs.get('structure'))}" placeholder="Studio du Perche" autocomplete="organization"></label>
-        <label class="field"><span>E-mail pour retirer son accord</span><input type="email" id="email" value="${esc(prefs.get('email'))}" placeholder="contact@exemple.fr" autocomplete="email"></label></div>
+        <label class="field"><span>Photographe ou structure</span><input type="text" id="structure" value="${val('structure', prefs.get('structure'))}" placeholder="Studio du Perche" autocomplete="organization"></label>
+        <label class="field"><span>E-mail pour retirer son accord</span><input type="email" id="email" value="${val('email', prefs.get('email'))}" placeholder="contact@exemple.fr" autocomplete="email"></label></div>
       <p class="section">Séance</p><div class="group">
-        <label class="field"><span>Nom</span><input type="text" id="nom" placeholder="Mariage de Camille et Léo"></label>
-        <div class="two"><label class="field"><span>Date</span><input type="date" id="date" value="${today()}"></label><label class="field"><span>Lieu</span><input type="text" id="lieu" placeholder="Mortagne-au-Perche"></label></div></div>
+        <label class="field"><span>Nom</span><input type="text" id="nom" placeholder="Mariage de Camille et Léo" value="${val('nom', '')}"></label>
+        <div class="two"><label class="field"><span>Date</span><input type="date" id="date" value="${val('date', today())}"></label><label class="field"><span>Lieu</span><input type="text" id="lieu" placeholder="Mortagne-au-Perche" value="${val('lieu', '')}"></label></div></div>
       <p class="section">Utilisations demandées</p><div class="group" id="usesbox">${uses}</div>
-      <p class="section">Liste des personnes <small style="font-weight:400">(facultatif)</small></p><div class="group"><label class="field"><span>Un nom par ligne : collez votre liste d'équipe, de classe ou d'invités</span><textarea id="roster" rows="5" placeholder="Léo Martin&#10;Inès Robert&#10;Tom Durand"></textarea></label></div>
-      <p class="note">Vous verrez qui a signé et qui manque. Vous pourrez compléter la liste plus tard.</p>
+      ${e ? '' : `<p class="section">Liste des personnes <small style="font-weight:400">(facultatif)</small></p><div class="group"><label class="field"><span>Un nom par ligne : collez votre liste d'équipe, de classe ou d'invités</span><textarea id="roster" rows="5" placeholder="Léo Martin&#10;Inès Robert&#10;Tom Durand"></textarea></label></div>
+      <p class="note">Vous verrez qui a signé et qui manque. Vous pourrez compléter la liste plus tard.</p>`}
       <p class="section">Conditions</p><div class="group">
-        <span class="seg-title">Durée</span>${seg('duree', DUREES, '5')}
-        <span class="seg-title">Diffusion</span>${seg('zone', [['France', 'France'], ['Monde', 'Monde entier']], 'France')}
-        <span class="seg-title">Contrepartie</span>${seg('prix', [['gratuit', 'Gratuite'], ['paye', 'Rémunérée']], 'gratuit')}
-        <label class="field" id="mwrap" hidden><span>Montant en euros</span><input type="number" id="montant" min="0" step="1" inputmode="numeric" placeholder="50"></label></div>
+        <span class="seg-title">Durée</span>${seg('duree', DUREES, e ? e.duree : '5')}
+        <span class="seg-title">Diffusion</span>${seg('zone', [['France', 'France'], ['Monde', 'Monde entier']], e ? e.zone : 'France')}
+        <span class="seg-title">Contrepartie</span>${seg('prix', [['gratuit', 'Gratuite'], ['paye', 'Rémunérée']], e ? e.prix : 'gratuit')}
+        <label class="field" id="mwrap" ${e && e.prix === 'paye' ? '' : 'hidden'}><span>Montant en euros</span><input type="number" id="montant" min="0" step="1" inputmode="numeric" placeholder="50" value="${val('montant', '')}"></label></div>
     </form>`,
-    dock: `<p class="hint" id="miss"></p><button class="btn" id="create">Créer la séance</button>`
+    dock: `<p class="hint" id="miss"></p><button class="btn" id="create" data-edit="${e ? e.id : ''}">${e ? 'Enregistrer' : 'Créer la séance'}</button>`
   };
 }
 function vSeance(id) {
@@ -237,8 +301,14 @@ function vSeance(id) {
       ${rosterHTML}
       ${rs.length ? (others.length ? `<p class="section">Hors liste</p><div class="group">${others.map(row).join('')}</div>` : '') : `<p class="section">${n} signature${n > 1 ? 's' : ''}</p>
       ${n ? `<div class="group">${list}</div>` : '<div class="group"><div class="cell"><span class="m">Personne n\'a encore signé. Touchez « Faire signer » et tendez le téléphone.</span></div></div>'}`}
+      <p class="section">Actions</p><div class="group">
+        ${n ? `<button class="cell tap" id="allpdf"><span class="grow"><span class="t">Toutes les autorisations en un PDF</span><span class="m">${n} page${n > 1 ? 's' : ''}, à envoyer ou archiver</span></span>${I.chev}</button>` : ''}
+        ${n || rs.length ? `<button class="cell tap" id="csv"><span class="grow"><span class="t">Tableau pour Excel</span><span class="m">Qui a signé, quoi, jusqu'à quand</span></span>${I.chev}</button>` : ''}
+        ${n ? '' : `<a class="cell tap" href="#modifier-${s.id}"><span class="grow"><span class="t">Modifier la séance</span><span class="m">Possible tant que personne n'a signé</span></span>${I.chev}</a>`}
+        <button class="cell tap" id="dup"><span class="grow"><span class="t">Dupliquer</span><span class="m">Mêmes réglages${rs.length ? ' et même liste' : ''}, pour la prochaine fois</span></span>${I.chev}</button>
+      </div>
       <p class="section">&nbsp;</p><div class="group"><button class="cell tap danger" id="del">Supprimer la séance</button></div>`,
-    dock: `<a class="btn" href="#signer-${s.id}">${I.pen}Faire signer quelqu'un</a>`
+    dock: `<a class="btn" href="#signer-${s.id}${todo.length ? '~' + todo[0].id : ''}">${I.pen}${todo.length ? 'Faire signer : ' + esc(todo[0].nom.split(' ')[0]) : 'Faire signer quelqu\'un'}</a>`
   };
 }
 
@@ -288,7 +358,7 @@ function vDone(pid, fresh) {
   };
   return {
     top: { l: backLink('#seance-' + s.id, s.nom), mid: p.nom },
-    body: `<h1 class="large">${esc(p.nom)}</h1><div class="chips" style="margin-top:10px"><span class="chip">${esc(frStamp(p.at))}</span>${p.email ? `<span class="chip">${esc(p.email)}</span>` : ''}</div>
+    body: `<h1 class="large">${esc(p.nom)}</h1><div class="chips" style="margin-top:10px"><span class="chip">${esc(frStamp(p.at))}</span><span class="chip ${expiry(s, p) < new Date() ? 'late' : ''}">${expiry(s, p) < new Date() ? 'Expirée depuis le ' : 'Valable jusqu\'au '}${esc(frDay(expiry(s, p)))}</span>${p.email ? `<span class="chip">${esc(p.email)}</span>` : ''}</div>
       <p class="section">Document signé</p>${sheetHTML(s, p, true)}
       <p class="section">&nbsp;</p><div class="group"><button class="cell tap danger" id="delsign">Supprimer cette autorisation</button></div>`,
     dock: `<div class="${share ? 'duo' : ''}">${share ? `<button class="btn plain" data-pdf="${p.id}" data-mode="dl" aria-label="Télécharger">PDF</button><button class="btn" data-pdf="${p.id}" data-mode="share">${I.share}Envoyer le PDF</button>` : `<button class="btn" data-pdf="${p.id}" data-mode="dl">Télécharger le PDF</button>`}</div>`
@@ -375,11 +445,12 @@ function updSign() {
 const curRoute = () => (location.hash || '#accueil').slice(1);
 function route() {
   const h = curRoute(); let v;
-  if (h === 'nouvelle') v = vForm();
+  if (h === 'nouvelle') v = vForm(null);
   else if (h === 'reglages') v = vReglages();
   else if (h.startsWith('seance-')) v = vSeance(h.slice(7));
   else if (h.startsWith('signer-')) { const [sid, rid] = h.slice(7).split('~'); v = vSigner(sid, rid); }
   else if (h.startsWith('liste-')) v = vListe(h.slice(6));
+  else if (h.startsWith('modifier-')) { const s = seanceOf(h.slice(9)); v = s && !signsOf(s.id).length ? vForm(s) : vHome(); }
   else if (h.startsWith('ok-')) v = vDone(h.slice(3), true);
   else if (h.startsWith('doc-')) v = vDone(h.slice(4), false);
   else v = vHome();
@@ -407,8 +478,14 @@ function bind(h) {
       if (!v('structure')) miss.push('votre nom'); if (!/^\S+@\S+\.\S+$/.test(v('email'))) miss.push('un e-mail valide'); if (!v('nom')) miss.push('le nom de la séance'); if (!uses.length) miss.push('une utilisation');
       const prix = f.querySelector('input[name=prix]:checked').value; if (prix === 'paye' && !v('montant')) miss.push('le montant');
       if (miss.length) { $('#miss').textContent = 'Il manque ' + miss.join(', ') + '.'; return; }
-      const type = f.querySelector('input[name=type]:checked').value;
+      const type = f.querySelector('input[name=type]:checked').value, editId = $('#create').dataset.edit;
       prefs.set('structure', v('structure')); prefs.set('email', v('email')); prefs.set('type', type);
+      if (editId) {
+        const s = seanceOf(editId);
+        Object.assign(s, { structure: v('structure'), email: v('email'), nom: v('nom'), date: v('date') || s.date, lieu: v('lieu'), uses, duree: f.querySelector('input[name=duree]:checked').value, zone: f.querySelector('input[name=zone]:checked').value, prix, montant: v('montant'), type, public: f.querySelector('input[name=public]:checked').value });
+        try { await putSeance(s); toast('Séance modifiée.'); location.hash = 'seance-' + s.id; } catch (err) { toast("Impossible d'enregistrer."); }
+        return;
+      }
       const s = { id: uid(), created: Date.now(), structure: v('structure'), email: v('email'), nom: v('nom'), date: v('date') || today(), lieu: v('lieu'), uses, duree: f.querySelector('input[name=duree]:checked').value, zone: f.querySelector('input[name=zone]:checked').value, prix, montant: v('montant'),
         type, public: f.querySelector('input[name=public]:checked').value, roster: parseNames($('#roster').value).map(nom => ({ id: uid(), nom })), logo: prefs.get('logo'), color: prefs.get('color') || '#111111' };
       try { await putSeance(s); location.hash = 'seance-' + s.id; } catch (err) { toast("Impossible d'enregistrer sur cet appareil."); }
@@ -428,6 +505,19 @@ function bind(h) {
     await DB.del('signs', pid); state.signs = state.signs.filter(x => x.id !== pid); location.hash = 'seance-' + p.seance; toast('Autorisation supprimée.');
   });
   const np = $('#nextp'); if (np) np.onclick = () => { draft = null; };
+  const q = $('#q');
+  if (q) q.oninput = () => { $('#results').innerHTML = searchResults(q.value); };
+  const dm = $('#demo'); if (dm) dm.onclick = async () => { try { const s = await addDemo(); location.hash = 'seance-' + s.id; } catch (e) { toast("Impossible de créer l'exemple."); } };
+  if (h.startsWith('seance-')) {
+    const s = seanceOf(h.slice(7));
+    const ap = $('#allpdf'); if (ap) ap.onclick = () => { if (!window.jspdf) return toast('Le PDF se prépare, réessayez.'); sendFile(makeSeancePdf(s), `Autorisations-${slug(s.nom)}.pdf`, 'application/pdf'); };
+    const cv = $('#csv'); if (cv) cv.onclick = () => sendFile(new Blob([seanceCsv(s)], { type: 'text/csv' }), `Autorisations-${slug(s.nom)}.csv`, 'text/csv');
+    const du = $('#dup');
+    if (du) du.onclick = async () => {
+      const c = { ...s, id: uid(), created: Date.now(), date: today(), demo: false, nom: s.nom.replace(/^Exemple : /, '') + ' (copie)', roster: (s.roster || []).map(r => ({ id: uid(), nom: r.nom })) };
+      await putSeance(c); toast('Séance dupliquée : pensez à la renommer.'); location.hash = 'modifier-' + c.id;
+    };
+  }
   const tabs = $('#tabs'); if (tabs) tabs.onchange = e => { prefs.set('tab', e.target.value); route(); };
   const cp = $('#copy');
   if (cp) cp.onclick = async () => {
@@ -467,7 +557,7 @@ function bind(h) {
     if (sg) sg.onclick = async () => {
       readStep(); if (missing().length) return;
       const p = { id: uid(), seance: draft.seance, rosterId: draft.rosterId, nom: draft.nom, mineur: draft.mineur, enfant: draft.enfant, email: draft.email, uses: draft.uses.slice(), sig: pad.data(), at: Date.now() };
-      try { await putSign(p); draft = null; location.hash = 'ok-' + p.id; } catch (err) { toast("Impossible d'enregistrer la signature."); }
+      try { await putSign(p); draft = null; try { navigator.vibrate && navigator.vibrate([30, 40, 60]); } catch (e) {} location.hash = 'ok-' + p.id; } catch (err) { toast("Impossible d'enregistrer la signature."); }
     };
   }
 

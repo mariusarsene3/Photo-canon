@@ -1,5 +1,5 @@
 /* Feu vert : fonctionne hors ligne. Changer VERSION à chaque mise en ligne. */
-const VERSION = 'feuvert-v3';
+const VERSION = 'feuvert-v4';
 const FILES = [
   './',
   './index.html',
