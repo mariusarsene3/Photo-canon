@@ -3,15 +3,23 @@
 (() => {
 'use strict';
 
-const VERSION = '1.1';
+const VERSION = '1.2';
 const USES = [
   ['reseaux', 'Réseaux sociaux (Instagram, Facebook…)'],
   ['site', 'Site internet'],
   ['portfolio', 'Portfolio et book du photographe'],
   ['print', 'Impression : affiches, flyers, expositions'],
   ['presse', 'Presse et magazines'],
-  ['pub', 'Publicité et usage commercial']
+  ['pub', 'Publicité et usage commercial'],
+  ['interne', 'Communication interne (journal, intranet, affichage)']
 ];
+const TYPES = [
+  ['photo', 'Photographe', ['reseaux', 'site', 'portfolio']],
+  ['club', 'Club, association', ['reseaux', 'site', 'print', 'presse']],
+  ['ecole', 'École, crèche', ['interne', 'site', 'print']],
+  ['entreprise', 'Entreprise', ['interne', 'site', 'reseaux', 'print']]
+];
+const COLORS = ['#111827', '#16964F', '#1D4ED8', '#B42318', '#7C3AED', '#C2410C'];
 const DUREES = [['1', '1 an'], ['3', '3 ans'], ['5', '5 ans'], ['10', '10 ans']];
 
 const $ = s => document.querySelector(s);
@@ -43,6 +51,16 @@ const state = { seances: [], signs: [] };
 const prefs = { get(k) { try { return localStorage.getItem('fv.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('fv.' + k, v); } catch (e) {} } };
 const seanceOf = id => state.seances.find(s => s.id === id);
 const signsOf = id => state.signs.filter(x => x.seance === id).sort((a, b) => b.at - a.at);
+const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/* liste : une personne est « signée » si une signature la cite (par son id, sinon par son nom) */
+function rosterStatus(s) {
+  const signs = signsOf(s.id), kid = s.public === 'enfants';
+  return (s.roster || []).map(r => {
+    const p = signs.find(x => x.rosterId === r.id) || signs.find(x => norm(kid ? x.enfant : x.nom) === norm(r.nom));
+    return { ...r, sign: p || null };
+  });
+}
+const parseNames = txt => txt.split(/\r?\n/).map(l => l.replace(/[;,\t]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
 async function putSeance(s) { await DB.put('seances', s); const i = state.seances.findIndex(x => x.id === s.id); if (i < 0) state.seances.push(s); else state.seances[i] = s; }
 async function putSign(p) { await DB.put('signs', p); state.signs.push(p); }
 
@@ -52,7 +70,12 @@ function docParts(s, p) {
   const qui = p.mineur ? `Je soussigné(e) ${nom}, agissant en qualité de représentant légal de ${enf}, mineur(e),` : `Je soussigné(e) ${nom},`;
   const objet = p.mineur ? "à photographier l'enfant" : 'à me photographier';
   const apparait = p.mineur ? "sur lesquelles l'enfant apparaît" : "sur lesquelles j'apparais";
-  const intro = `${qui} autorise ${s.structure || '…'} ${objet} lors de « ${s.nom || '…'} », le ${frDate(s.date) || '…'}${s.lieu ? ' à ' + s.lieu : ''}, et à reproduire et diffuser les photographies ${apparait}, pour les utilisations suivantes :`;
+  const quand = ({
+    club: `lors des activités de « ${s.nom || '…'} » (entraînements, matchs, sorties et événements), à partir du ${frDate(s.date) || '…'}`,
+    ecole: `dans le cadre des activités de « ${s.nom || '…'} » (classe, sorties, spectacles, fêtes), à partir du ${frDate(s.date) || '…'}`,
+    entreprise: `dans le cadre de « ${s.nom || '…'} », le ${frDate(s.date) || '…'}`
+  })[s.type] || `lors de « ${s.nom || '…'} », le ${frDate(s.date) || '…'}`;
+  const intro = `${qui} autorise ${s.structure || '…'} ${objet} ${quand}${s.lieu ? ' à ' + s.lieu : ''}, et à reproduire et diffuser les photographies ${apparait}, pour les utilisations suivantes :`;
   const uses = USES.filter(u => s.uses.includes(u[0])).map(u => [u[1], p.uses.includes(u[0])]);
   const prix = s.prix === 'paye' ? `moyennant la somme de ${s.montant || '…'} €` : 'à titre gratuit';
   const cond = `Cette autorisation est valable ${dureeLabel(s.duree)} à compter de sa signature, pour une diffusion ${s.zone === 'Monde' ? 'dans le monde entier' : 'en France'}. Elle est accordée ${prix}. Les photographies ne seront ni retouchées de façon à porter atteinte à la dignité ou à la réputation de la personne, ni utilisées dans un contexte qui lui serait préjudiciable.`;
@@ -61,7 +84,7 @@ function docParts(s, p) {
 }
 function sheetHTML(s, p, signed) {
   const d = docParts(s, p);
-  return `<div class="sheet"><h3>Autorisation de droit à l'image</h3><p class="who">${esc(s.structure || '')}${s.email ? ' · ' + esc(s.email) : ''}</p>
+  return `<div class="sheet">${s.logo ? `<img class="logo" src="${s.logo}" alt="">` : ''}<h3 style="color:${esc(s.color || '#111')}">Autorisation de droit à l'image</h3><p class="who">${esc(s.structure || '')}${s.email ? ' · ' + esc(s.email) : ''}</p>
   <p>${esc(d.intro)}</p>
   <ul>${d.uses.map(([l, ok]) => `<li><span class="box ${ok ? 'yes' : 'no'}">${ok ? 'Oui' : 'Non'}</span>${esc(l)}</li>`).join('')}</ul>
   <p>${esc(d.cond)}</p><p>${esc(d.droits)}</p>
@@ -75,9 +98,12 @@ function makePdf(s, p) {
   const W = 210, M = 20, TW = W - 2 * M; let y = 24;
   const para = (t, size = 11, style = 'normal', gap = 4) => { doc.setFont('helvetica', style); doc.setFontSize(size); const L = doc.splitTextToSize(t, TW); doc.text(L, M, y); y += L.length * size * .42 + gap; };
   doc.setProperties({ title: "Autorisation de droit à l'image – " + p.nom, creator: 'Feu vert' });
-  doc.setFillColor(23, 154, 82); doc.circle(M + 3, y - 3, 3, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(90); doc.text('Feu vert', M + 9, y - 1.5); doc.setTextColor(0); y += 8;
-  para("Autorisation de droit à l'image", 18, 'bold', 2);
+  const hex = (s.color || '#111111').replace('#', ''), rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) || 0);
+  if (s.logo) {
+    try { const pr = doc.getImageProperties(s.logo), h = 14, w = Math.min(60, h * pr.width / pr.height); doc.addImage(s.logo, 'PNG', M, y - 10, w, w * pr.height / pr.width, undefined, 'FAST'); y += 10; } catch (e) {}
+  }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+  doc.text("Autorisation de droit à l'image", M, y); y += 3; doc.setDrawColor(rgb[0], rgb[1], rgb[2]); doc.setLineWidth(.6); doc.line(M, y, M + 24, y); doc.setLineWidth(.2); y += 7; doc.setTextColor(0);
   doc.setTextColor(100); para(`${s.structure}${s.email ? ' · ' + s.email : ''}`, 10, 'normal', 6); doc.setTextColor(0);
   para(d.intro);
   d.uses.forEach(([l, ok]) => {
@@ -159,18 +185,23 @@ function vHome() {
   };
 }
 function vForm() {
-  const uses = USES.map(([k, l], i) => sw('uses', k, i < 3, l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('');
+  const t0 = TYPES.find(x => x[0] === (prefs.get('type') || 'photo')) || TYPES[0];
+  const uses = USES.map(([k, l]) => sw('uses', k, t0[2].includes(k), l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('');
   return {
     top: { l: backLink('#accueil', 'Annuler'), mid: 'Nouvelle séance' },
     body: `<h1 class="large">Nouvelle séance</h1><p class="sub">Chaque personne pourra refuser une utilisation au moment de signer.</p>
     <form id="f" novalidate>
+      <p class="section">Pour</p><div class="group">${seg('type', [['photo', 'Photo'], ['club', 'Club'], ['ecole', 'École'], ['entreprise', 'Entreprise']], prefs.get('type') || 'photo')}
+        <span class="seg-title">Personnes photographiées (pour les enfants, ce sont les parents qui signent)</span>${seg('public', [['adultes', 'Adultes'], ['enfants', 'Enfants']], 'adultes')}</div>
       <p class="section">Vous</p><div class="group">
         <label class="field"><span>Photographe ou structure</span><input type="text" id="structure" value="${esc(prefs.get('structure'))}" placeholder="Studio du Perche" autocomplete="organization"></label>
         <label class="field"><span>E-mail pour retirer son accord</span><input type="email" id="email" value="${esc(prefs.get('email'))}" placeholder="contact@exemple.fr" autocomplete="email"></label></div>
       <p class="section">Séance</p><div class="group">
         <label class="field"><span>Nom</span><input type="text" id="nom" placeholder="Mariage de Camille et Léo"></label>
         <div class="two"><label class="field"><span>Date</span><input type="date" id="date" value="${today()}"></label><label class="field"><span>Lieu</span><input type="text" id="lieu" placeholder="Mortagne-au-Perche"></label></div></div>
-      <p class="section">Utilisations demandées</p><div class="group">${uses}</div>
+      <p class="section">Utilisations demandées</p><div class="group" id="usesbox">${uses}</div>
+      <p class="section">Liste des personnes <small style="font-weight:400">(facultatif)</small></p><div class="group"><label class="field"><span>Un nom par ligne : collez votre liste d'équipe, de classe ou d'invités</span><textarea id="roster" rows="5" placeholder="Léo Martin&#10;Inès Robert&#10;Tom Durand"></textarea></label></div>
+      <p class="note">Vous verrez qui a signé et qui manque. Vous pourrez compléter la liste plus tard.</p>
       <p class="section">Conditions</p><div class="group">
         <span class="seg-title">Durée</span>${seg('duree', DUREES, '5')}
         <span class="seg-title">Diffusion</span>${seg('zone', [['France', 'France'], ['Monde', 'Monde entier']], 'France')}
@@ -182,19 +213,30 @@ function vForm() {
 }
 function vSeance(id) {
   const s = seanceOf(id); if (!s) return vHome();
-  const list = signsOf(id).map(p => {
+  const row = p => {
     const all = p.uses.length === s.uses.length;
     return `<a class="cell tap" href="#doc-${p.id}"><span class="av round">${esc(initials(p.nom))}</span><span class="grow"><span class="t">${esc(p.nom)}</span><span class="m">${p.mineur ? 'pour ' + esc(p.enfant) + ' · ' : ''}${esc(new Date(p.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))}</span></span><span class="badge ${all ? 'b-ok' : 'b-part'}">${all ? 'Tout accepté' : p.uses.length + ' sur ' + s.uses.length}</span>${I.chev}</a>`;
-  }).join('');
+  };
+  const list = signsOf(id).map(row).join('');
   const chips = [frDate(s.date), s.lieu, dureeLabel(s.duree), s.zone === 'Monde' ? 'Monde entier' : 'France', s.prix === 'paye' ? s.montant + ' €' : 'Gratuite'].filter(Boolean);
   const uses = USES.filter(u => s.uses.includes(u[0])).map(u => u[1].split(' (')[0]);
-  const n = signsOf(id).length;
+  const n = signsOf(id).length, rs = rosterStatus(s), todo = rs.filter(r => !r.sign), done = rs.length - todo.length;
+  const tab = prefs.get('tab') === 'done' ? 'done' : 'todo';
+  const rosterHTML = rs.length ? `<p class="section">Liste · ${done} sur ${rs.length} signée${done > 1 ? 's' : ''}</p>
+    <div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * done / rs.length)}%"></i></div>
+    <div class="seg" style="margin:10px 0 10px" id="tabs"><label><input type="radio" name="tab" value="todo" ${tab === 'todo' ? 'checked' : ''}>À faire (${todo.length})</label><label><input type="radio" name="tab" value="done" ${tab === 'done' ? 'checked' : ''}>Signées (${done})</label></div>
+    <div class="group">${(tab === 'todo' ? todo : rs.filter(r => r.sign)).map(r => r.sign
+      ? `<a class="cell tap" href="#doc-${r.sign.id}"><span class="av round">${esc(initials(r.nom))}</span><span class="grow"><span class="t">${esc(r.nom)}</span><span class="m">${esc(frStamp(r.sign.at))}</span></span><span class="badge ${r.sign.uses.length === s.uses.length ? 'b-ok' : 'b-part'}">${r.sign.uses.length === s.uses.length ? 'Tout accepté' : r.sign.uses.length + ' sur ' + s.uses.length}</span>${I.chev}</a>`
+      : `<a class="cell tap" href="#signer-${s.id}~${r.id}"><span class="av round todo">${esc(initials(r.nom))}</span><span class="grow"><span class="t">${esc(r.nom)}</span><span class="m">Pas encore signé</span></span><span class="go">Faire signer</span></a>`).join('') || `<div class="cell"><span class="m">${tab === 'todo' ? 'Tout le monde a signé.' : 'Personne de la liste n\'a encore signé.'}</span></div>`}</div>
+    <div class="row-btns">${todo.length ? '<button class="btn plain inline" id="copy">Copier les noms manquants</button>' : ''}<a class="btn plain inline" href="#liste-${s.id}">Modifier la liste</a></div>` : `<p class="section">Liste</p><div class="group"><a class="cell tap" href="#liste-${s.id}"><span class="grow"><span class="t">Ajouter une liste de noms</span><span class="m">Équipe, classe, invités : voyez qui manque</span></span>${I.chev}</a></div>`;
+  const others = signsOf(id).filter(p => !rs.some(r => r.sign && r.sign.id === p.id));
   return {
     top: { l: backLink('#accueil', 'Séances'), mid: s.nom },
     body: `<h1 class="large">${esc(s.nom)}</h1><div class="chips" style="margin-top:10px">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>
       <p class="section">Demandé : ${esc(uses.join(', '))}</p>
-      <p class="section">${n} signature${n > 1 ? 's' : ''}</p>
-      ${n ? `<div class="group">${list}</div>` : '<div class="group"><div class="cell"><span class="m">Personne n\'a encore signé. Touchez « Faire signer » et tendez le téléphone.</span></div></div>'}
+      ${rosterHTML}
+      ${rs.length ? (others.length ? `<p class="section">Hors liste</p><div class="group">${others.map(row).join('')}</div>` : '') : `<p class="section">${n} signature${n > 1 ? 's' : ''}</p>
+      ${n ? `<div class="group">${list}</div>` : '<div class="group"><div class="cell"><span class="m">Personne n\'a encore signé. Touchez « Faire signer » et tendez le téléphone.</span></div></div>'}`}
       <p class="section">&nbsp;</p><div class="group"><button class="cell tap danger" id="del">Supprimer la séance</button></div>`,
     dock: `<a class="btn" href="#signer-${s.id}">${I.pen}Faire signer quelqu'un</a>`
   };
@@ -202,15 +244,16 @@ function vSeance(id) {
 
 /* signature en trois étapes, brouillon gardé en mémoire */
 let draft = null;
-function vSigner(id) {
+function vSigner(id, rosterId) {
   const s = seanceOf(id); if (!s) return vHome();
-  if (!draft || draft.seance !== id) draft = { seance: id, step: 1, nom: '', mineur: false, enfant: '', email: '', uses: s.uses.slice(), sig: null, lu: false };
+  const kid = s.public === 'enfants', rr = rosterId ? (s.roster || []).find(r => r.id === rosterId) : null;
+  if (!draft || draft.seance !== id || draft.rosterId !== (rosterId || null)) draft = { seance: id, rosterId: rosterId || null, step: 1, nom: rr && !kid ? rr.nom : '', mineur: kid, enfant: rr && kid ? rr.nom : '', email: '', uses: s.uses.slice(), sig: null, lu: false };
   const prog = `<div class="progress">${[1, 2, 3].map(i => `<i class="${i <= draft.step ? 'on' : ''}"></i>`).join('')}</div>`;
   const top = { l: draft.step === 1 ? '<button class="nav" id="quit">Terminer</button>' : `<button class="nav" id="prev">${I.back}Retour</button>`, mid: 'Étape ' + draft.step + ' sur 3' };
   if (draft.step === 1) return {
-    top, body: `${prog}<h1 class="ask">Qui signe ?</h1><p class="sub">${esc(s.structure)} vous demande votre accord pour les photos de « ${esc(s.nom)} ».</p>
-    <div class="group"><label class="field"><span>Nom et prénom</span><input type="text" id="pnom" autocomplete="name" placeholder="Camille Martin" value="${esc(draft.nom)}"></label>
-    ${sw('mineur', '1', draft.mineur, 'Je signe pour un enfant', 'en tant que parent ou tuteur')}
+    top, body: `${prog}<h1 class="ask">${kid ? 'Parent ou tuteur' : 'Qui signe ?'}</h1><p class="sub">${esc(s.structure)} vous demande votre accord pour les photos de « ${esc(s.nom)} ».</p>
+    <div class="group"><label class="field"><span>${kid ? 'Votre nom et prénom (parent)' : 'Nom et prénom'}</span><input type="text" id="pnom" autocomplete="name" placeholder="Camille Martin" value="${esc(draft.nom)}"></label>
+    ${kid ? '<input type="checkbox" name="mineur" value="1" checked hidden>' : sw('mineur', '1', draft.mineur, 'Je signe pour un enfant', 'en tant que parent ou tuteur')}
     <label class="field" id="ewrap" ${draft.mineur ? '' : 'hidden'}><span>Nom de l'enfant</span><input type="text" id="penf" placeholder="Léo Martin" value="${esc(draft.enfant)}"></label></div>
     <p class="section">Facultatif</p><div class="group"><label class="field"><span>Votre e-mail</span><input type="email" id="pmail" autocomplete="email" placeholder="camille@exemple.fr" value="${esc(draft.email)}"></label></div>`,
     dock: `<p class="hint" id="miss"></p><button class="btn" id="next">Continuer</button>`
@@ -241,7 +284,7 @@ function vDone(pid, fresh) {
     body: `<div class="ok view"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="halo" cx="60" cy="60" r="58"/><circle class="disc" cx="60" cy="60" r="44"/><path class="tick" d="M41 61l13 13 26-28"/></svg>
       <h1>Feu vert</h1><p class="sub" style="margin:0 auto 18px;max-width:30ch">Merci ${esc(first)}, votre autorisation est enregistrée.</p></div>
       <div style="display:grid;gap:10px">${pdfBtns}</div>`,
-    dock: `<div class="duo"><a class="btn plain" href="#seance-${s.id}">Terminer</a><a class="btn soft" href="#signer-${s.id}" id="nextp">Personne suivante</a></div>`
+    dock: (() => { const nx = rosterStatus(s).find(r => !r.sign); return `<div class="duo"><a class="btn plain" href="#seance-${s.id}">Terminer</a><a class="btn soft" href="#signer-${s.id}${nx ? '~' + nx.id : ''}" id="nextp">${nx ? 'Suivant : ' + esc(nx.nom.split(' ')[0]) : 'Personne suivante'}</a></div>`; })()
   };
   return {
     top: { l: backLink('#seance-' + s.id, s.nom), mid: p.nom },
@@ -251,10 +294,29 @@ function vDone(pid, fresh) {
     dock: `<div class="${share ? 'duo' : ''}">${share ? `<button class="btn plain" data-pdf="${p.id}" data-mode="dl" aria-label="Télécharger">PDF</button><button class="btn" data-pdf="${p.id}" data-mode="share">${I.share}Envoyer le PDF</button>` : `<button class="btn" data-pdf="${p.id}" data-mode="dl">Télécharger le PDF</button>`}</div>`
   };
 }
+function vListe(id) {
+  const s = seanceOf(id); if (!s) return vHome();
+  const rs = rosterStatus(s);
+  return {
+    top: { l: backLink('#seance-' + s.id, s.nom), mid: 'Liste' },
+    body: `<h1 class="large">Liste</h1><p class="sub">${rs.length} personne${rs.length > 1 ? 's' : ''}${s.public === 'enfants' ? ' (noms des enfants)' : ''}.</p>
+      <p class="section">Ajouter des noms</p><div class="group"><label class="field"><span>Un nom par ligne</span><textarea id="add" rows="4" placeholder="Léo Martin&#10;Inès Robert"></textarea></label></div>
+      <div class="row-btns"><button class="btn inline" id="addbtn">Ajouter</button></div>
+      ${rs.length ? `<p class="section">Personnes</p><div class="group">${rs.map(r => `<div class="cell"><span class="av round ${r.sign ? '' : 'todo'}">${esc(initials(r.nom))}</span><span class="grow"><span class="t">${esc(r.nom)}</span><span class="m">${r.sign ? 'Signé' : 'Pas encore signé'}</span></span>${r.sign ? '' : `<button class="icon-btn" data-rm="${r.id}" aria-label="Retirer ${esc(r.nom)}">✕</button>`}</div>`).join('')}</div>
+      <p class="note">On ne peut pas retirer une personne qui a déjà signé : supprimez d'abord son autorisation.</p>` : ''}`,
+    dock: `<a class="btn" href="#seance-${s.id}">Terminé</a>`
+  };
+}
 function vReglages() {
   return {
     top: { l: backLink('#accueil', 'Séances'), mid: 'Réglages' },
     body: `<h1 class="large">Réglages</h1>
+    <p class="section">Vos documents</p><div class="group">
+      <label class="cell tap" for="logoin"><span class="logo-prev">${prefs.get('logo') ? `<img src="${prefs.get('logo')}" alt="">` : 'Logo'}</span><span class="grow"><span class="t">${prefs.get('logo') ? 'Changer le logo' : 'Ajouter votre logo'}</span><span class="m">En haut de chaque autorisation</span></span>${I.chev}</label>
+      <input type="file" id="logoin" accept="image/png,image/jpeg,image/webp" hidden>
+      ${prefs.get('logo') ? '<button class="cell tap danger" id="logorm">Retirer le logo</button>' : ''}
+      <div class="cell"><span class="grow"><span class="t">Couleur du titre</span><span class="swatches">${COLORS.map(c => `<button class="swatch ${(prefs.get('color') || '#111827') === c ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('')}</span></span></div></div>
+    <p class="note">S'applique aux nouvelles séances.</p>
     <p class="section">Sauvegarde</p><div class="group">
       <button class="cell tap" id="export"><span class="grow"><span class="t">Exporter une sauvegarde</span><span class="m">Un fichier avec toutes vos autorisations</span></span>${I.chev}</button>
       <label class="cell tap" for="imp"><span class="grow"><span class="t">Importer une sauvegarde</span><span class="m">Pour changer de téléphone</span></span>${I.chev}</label>
@@ -316,7 +378,8 @@ function route() {
   if (h === 'nouvelle') v = vForm();
   else if (h === 'reglages') v = vReglages();
   else if (h.startsWith('seance-')) v = vSeance(h.slice(7));
-  else if (h.startsWith('signer-')) v = vSigner(h.slice(7));
+  else if (h.startsWith('signer-')) { const [sid, rid] = h.slice(7).split('~'); v = vSigner(sid, rid); }
+  else if (h.startsWith('liste-')) v = vListe(h.slice(6));
   else if (h.startsWith('ok-')) v = vDone(h.slice(3), true);
   else if (h.startsWith('doc-')) v = vDone(h.slice(4), false);
   else v = vHome();
@@ -335,14 +398,19 @@ function bind(h) {
 
   const f = $('#f');
   if (f) {
-    f.addEventListener('change', () => { $('#mwrap').hidden = f.querySelector('input[name=prix]:checked').value !== 'paye'; });
+    f.addEventListener('change', e => {
+      $('#mwrap').hidden = f.querySelector('input[name=prix]:checked').value !== 'paye';
+      if (e.target.name === 'type') { const t = TYPES.find(x => x[0] === e.target.value); f.querySelectorAll('input[name=uses]').forEach(i => { i.checked = t[2].includes(i.value); }); if (e.target.value === 'ecole') f.querySelector('input[name=public][value=enfants]').checked = true; }
+    });
     $('#create').onclick = async () => {
       const v = id => $('#' + id).value.trim(), uses = [...f.querySelectorAll('input[name=uses]:checked')].map(i => i.value), miss = [];
       if (!v('structure')) miss.push('votre nom'); if (!/^\S+@\S+\.\S+$/.test(v('email'))) miss.push('un e-mail valide'); if (!v('nom')) miss.push('le nom de la séance'); if (!uses.length) miss.push('une utilisation');
       const prix = f.querySelector('input[name=prix]:checked').value; if (prix === 'paye' && !v('montant')) miss.push('le montant');
       if (miss.length) { $('#miss').textContent = 'Il manque ' + miss.join(', ') + '.'; return; }
-      prefs.set('structure', v('structure')); prefs.set('email', v('email'));
-      const s = { id: uid(), created: Date.now(), structure: v('structure'), email: v('email'), nom: v('nom'), date: v('date') || today(), lieu: v('lieu'), uses, duree: f.querySelector('input[name=duree]:checked').value, zone: f.querySelector('input[name=zone]:checked').value, prix, montant: v('montant') };
+      const type = f.querySelector('input[name=type]:checked').value;
+      prefs.set('structure', v('structure')); prefs.set('email', v('email')); prefs.set('type', type);
+      const s = { id: uid(), created: Date.now(), structure: v('structure'), email: v('email'), nom: v('nom'), date: v('date') || today(), lieu: v('lieu'), uses, duree: f.querySelector('input[name=duree]:checked').value, zone: f.querySelector('input[name=zone]:checked').value, prix, montant: v('montant'),
+        type, public: f.querySelector('input[name=public]:checked').value, roster: parseNames($('#roster').value).map(nom => ({ id: uid(), nom })), logo: prefs.get('logo'), color: prefs.get('color') || '#111111' };
       try { await putSeance(s); location.hash = 'seance-' + s.id; } catch (err) { toast("Impossible d'enregistrer sur cet appareil."); }
     };
   }
@@ -360,6 +428,31 @@ function bind(h) {
     await DB.del('signs', pid); state.signs = state.signs.filter(x => x.id !== pid); location.hash = 'seance-' + p.seance; toast('Autorisation supprimée.');
   });
   const np = $('#nextp'); if (np) np.onclick = () => { draft = null; };
+  const tabs = $('#tabs'); if (tabs) tabs.onchange = e => { prefs.set('tab', e.target.value); route(); };
+  const cp = $('#copy');
+  if (cp) cp.onclick = async () => {
+    const s = seanceOf(h.slice(7)), names = rosterStatus(s).filter(r => !r.sign).map(r => r.nom).join('\n');
+    try { await navigator.clipboard.writeText(names); toast('Noms copiés : collez-les dans un message.'); } catch (e) { toast("Copie impossible ici."); }
+  };
+  if (h.startsWith('liste-')) {
+    const s = seanceOf(h.slice(6));
+    $('#addbtn').onclick = async () => { const names = parseNames($('#add').value); if (!names.length) return; s.roster = (s.roster || []).concat(names.map(nom => ({ id: uid(), nom }))); await putSeance(s); toast(names.length + ' nom' + (names.length > 1 ? 's' : '') + ' ajouté' + (names.length > 1 ? 's' : '') + '.'); route(); };
+    document.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { s.roster = s.roster.filter(r => r.id !== b.dataset.rm); await putSeance(s); route(); });
+  }
+  const li = $('#logoin');
+  if (li) {
+    li.onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try {
+        const url = URL.createObjectURL(file), img = new Image(); img.src = url; await img.decode();
+        const k = Math.min(1, 480 / img.width, 200 / img.height), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        prefs.set('logo', c.toDataURL('image/png')); toast('Logo enregistré.'); route();
+      } catch (err) { toast("Cette image n'a pas pu être lue."); }
+    };
+    const rm = $('#logorm'); if (rm) rm.onclick = () => { try { localStorage.removeItem('fv.logo'); } catch (e) {} route(); };
+    document.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { prefs.set('color', b.dataset.color); route(); });
+  }
 
   $('#app').oninput = null; $('#app').onchange = null;
   if (h.startsWith('signer-') && draft) {
@@ -367,13 +460,13 @@ function bind(h) {
     app.oninput = updSign; app.onchange = updSign;
     if (draft.step === 3) setupPad();
     updSign();
-    const q = $('#quit'); if (q) twoTap(q, 'Confirmer', () => { draft = null; location.hash = 'seance-' + h.slice(7); });
+    const q = $('#quit'); if (q) twoTap(q, 'Confirmer', () => { draft = null; location.hash = 'seance-' + h.slice(7).split('~')[0]; });
     const pv = $('#prev'); if (pv) pv.onclick = () => { readStep(); draft.step--; route(); };
     const nx = $('#next'); if (nx) nx.onclick = () => { readStep(); if (missing().length) return; draft.step++; route(); };
     const sg = $('#sign');
     if (sg) sg.onclick = async () => {
       readStep(); if (missing().length) return;
-      const p = { id: uid(), seance: draft.seance, nom: draft.nom, mineur: draft.mineur, enfant: draft.enfant, email: draft.email, uses: draft.uses.slice(), sig: pad.data(), at: Date.now() };
+      const p = { id: uid(), seance: draft.seance, rosterId: draft.rosterId, nom: draft.nom, mineur: draft.mineur, enfant: draft.enfant, email: draft.email, uses: draft.uses.slice(), sig: pad.data(), at: Date.now() };
       try { await putSign(p); draft = null; location.hash = 'ok-' + p.id; } catch (err) { toast("Impossible d'enregistrer la signature."); }
     };
   }
