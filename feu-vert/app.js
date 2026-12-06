@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const USES = [
   ['reseaux', 'Réseaux sociaux (Instagram, Facebook…)'],
   ['site', 'Site internet'],
@@ -22,7 +22,7 @@ const frDate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Numb
 const frStamp = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const dureeLabel = k => (DUREES.find(x => x[0] === k) || DUREES[2])[1];
 
-function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.k); toast.k = setTimeout(() => t.hidden = true, 3500); }
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.k); toast.k = setTimeout(() => t.classList.remove('show'), 3200); }
 
 /* ---------- stockage : IndexedDB ---------- */
 const DB = {
@@ -61,13 +61,11 @@ function docParts(s, p) {
 }
 function sheetHTML(s, p, signed) {
   const d = docParts(s, p);
-  return `<div class="sheet">${signed ? '<div class="stamp">✓ Signée</div>' : ''}
-  <h3>Autorisation de droit à l'image</h3><p class="sub">${esc(s.structure || '')}${s.email ? ' · ' + esc(s.email) : ''}</p>
+  return `<div class="sheet"><h3>Autorisation de droit à l'image</h3><p class="who">${esc(s.structure || '')}${s.email ? ' · ' + esc(s.email) : ''}</p>
   <p>${esc(d.intro)}</p>
   <ul>${d.uses.map(([l, ok]) => `<li><span class="box ${ok ? 'yes' : 'no'}">${ok ? 'Oui' : 'Non'}</span>${esc(l)}</li>`).join('')}</ul>
   <p>${esc(d.cond)}</p><p>${esc(d.droits)}</p>
-  <div class="sign"><div>${signed ? `Signé le ${esc(frStamp(p.at))}<br>${esc(p.nom)}` : 'Signature'}</div>${p.sig ? `<img src="${p.sig}" alt="Signature de ${esc(p.nom)}">` : '<span class="blank">en attente</span>'}</div>
-  ${signed ? `<p class="fine">Signature électronique simple recueillie sur l'appareil de ${esc(s.structure)}. Réf. ${esc(p.id)}</p>` : ''}</div>`;
+  ${signed ? `<div class="sign"><div>Signé le ${esc(frStamp(p.at))}<br>${esc(p.nom)}</div><img src="${p.sig}" alt="Signature de ${esc(p.nom)}"></div><p class="fine">Signature électronique simple recueillie sur l'appareil de ${esc(s.structure)}. Réf. ${esc(p.id)}</p>` : ''}</div>`;
 }
 
 /* ---------- PDF ---------- */
@@ -113,6 +111,21 @@ async function deliver(pid, mode) {
   } else downloadBlob(blob, name);
 }
 
+/* ---------- icônes ---------- */
+const I = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'
+};
+const MOIS = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+const backLink = (href, label) => `<a class="nav" href="${href}">${I.back}<span style="overflow:hidden;text-overflow:ellipsis">${esc(label)}</span></a>`;
+const sw = (name, value, checked, label, sub) => `<label class="cell tap"><span class="grow"><span class="t">${esc(label)}</span>${sub ? `<span class="m">${esc(sub)}</span>` : ''}</span><span class="sw"><input type="checkbox" name="${name}" value="${value}" ${checked ? 'checked' : ''}><i></i></span></label>`;
+const seg = (name, opts, cur) => `<div class="seg" role="radiogroup">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${v === cur ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>`;
+
 /* ---------- installation ---------- */
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (curRoute() === 'accueil') route(); });
@@ -120,106 +133,156 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || nav
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function installBanner() {
   if (standalone() || prefs.get('hideInstall')) return '';
-  if (installEvt) return `<div class="banner"><span>Installez Feu vert sur votre écran d'accueil : il marche même sans réseau.</span><div class="row"><button class="btn small" id="install">Installer</button><button class="btn ghost small" id="noinst">Plus tard</button></div></div>`;
-  if (isIOS()) return `<div class="banner"><span>Pour l'installer : touchez <b>Partager</b> puis <b>Sur l'écran d'accueil</b>.</span><button class="btn ghost small" id="noinst">Compris</button></div>`;
-  return '';
+  const msg = installEvt ? "Installez Feu vert : il marche même sans réseau." : isIOS() ? 'Pour l\'installer : <b>Partager</b>, puis <b>Sur l\'écran d\'accueil</b>.' : '';
+  if (!msg) return '';
+  return `<div class="banner"><img src="icons/icon-192.png" alt=""><span class="grow">${msg}</span>${installEvt ? '<button class="btn inline" id="install">Installer</button>' : ''}<button class="icon-btn" id="noinst" aria-label="Masquer">✕</button></div>`;
 }
 
-/* ---------- vues ---------- */
-function home() {
-  const cards = state.seances.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created).map(s => {
-    const n = signsOf(s.id).length;
-    return `<a class="card" href="#seance-${s.id}"><b>${esc(s.nom)}</b><span class="meta">${esc(frDate(s.date))}${s.lieu ? ' · ' + esc(s.lieu) : ''}</span><span class="count"><span class="dot"></span>${n} autorisation${n > 1 ? 's' : ''} signée${n > 1 ? 's' : ''}</span></a>`;
+/* ---------- vues : chacune rend { top, body, dock } ---------- */
+function vHome() {
+  const list = state.seances.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
+  const now = new Date(), month = state.signs.filter(p => { const d = new Date(p.at); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); }).length;
+  const rows = list.map(s => {
+    const n = signsOf(s.id).length, [y, m, d] = (s.date || today()).split('-').map(Number);
+    return `<a class="cell tap" href="#seance-${s.id}"><span class="av date"><b>${d}</b><small>${MOIS[m - 1]}</small></span><span class="grow"><span class="t">${esc(s.nom)}</span><span class="m">${s.lieu ? esc(s.lieu) + ' · ' : ''}${n} signature${n > 1 ? 's' : ''}</span></span>${I.chev}</a>`;
   }).join('');
-  const empty = `<div class="empty"><b>Comment ça marche</b><br>1. Créez une séance : ce que vous demandez, pour combien de temps.<br>2. Tendez le téléphone : la personne coche et signe du doigt.<br>3. Le PDF est prêt, à envoyer ou à garder.</div>`;
-  return `<section class="view">${installBanner()}<h1>Vos séances</h1><p class="lead">Préparez l'autorisation une fois, puis faites signer chaque personne sur ce téléphone.</p>
-  <div class="row" style="margin-bottom:22px"><a class="btn" href="#nouvelle">+ Nouvelle séance</a></div>
-  <div class="cards">${cards || empty}</div>
-  <p class="note">Tout reste sur cet appareil : rien n'est envoyé sur internet. Pensez à garder les PDF ou à faire une sauvegarde dans les réglages.</p></section>`;
+  const empty = `<div class="empty"><div class="traffic" aria-hidden="true"><i></i><i></i><i class="g"></i></div>
+    <div class="ask" style="font-size:24px">Votre première séance</div>
+    <div class="steps"><div><b>1</b>Préparez ce que vous demandez : réseaux, site, impression, durée.</div><div><b>2</b>Tendez le téléphone : la personne coche et signe du doigt.</div><div><b>3</b>Le PDF est prêt, à envoyer ou à garder.</div></div></div>`;
+  return {
+    top: { mid: 'Séances', r: `<a class="icon-btn" href="#reglages" aria-label="Réglages">${I.gear}</a>` },
+    body: `${installBanner()}<h1 class="large">Séances</h1>
+      ${list.length ? `<div class="stats"><div class="stat"><b>${list.length}</b><span>séance${list.length > 1 ? 's' : ''}</span></div><div class="stat"><b>${state.signs.length}</b><span>signatures</span></div><div class="stat"><b>${month}</b><span>ce mois-ci</span></div></div>
+      <p class="section">Récentes</p><div class="group">${rows}</div>
+      <p class="note">Tout reste sur ce téléphone. Gardez les PDF ou faites une sauvegarde dans les réglages.</p>` : empty}`,
+    dock: `<a class="btn" href="#nouvelle">${I.plus}Nouvelle séance</a>`
+  };
 }
-function form() {
-  const u = USES.map(([k, l], i) => `<label class="check"><input type="checkbox" name="uses" value="${k}" ${i < 3 ? 'checked' : ''}>${esc(l)}</label>`).join('');
-  const d = DUREES.map(([k, l]) => `<label><input type="radio" name="duree" value="${k}" ${k === '5' ? 'checked' : ''}>${l}</label>`).join('');
-  return `<section class="view"><a class="back" href="#accueil">← Séances</a><h1>Nouvelle séance</h1><p class="lead">Ce que vous demandez à chaque personne. Elle pourra refuser une utilisation au moment de signer.</p>
-  <form id="f" class="panel" novalidate>
-    <div class="two"><label class="f">Vous (photographe ou structure)<input type="text" id="structure" value="${esc(prefs.get('structure'))}" placeholder="Studio du Perche" autocomplete="organization"></label>
-    <label class="f">E-mail de contact <small>pour retirer son accord</small><input type="email" id="email" value="${esc(prefs.get('email'))}" placeholder="contact@exemple.fr" autocomplete="email"></label></div>
-    <label class="f">Nom de la séance<input type="text" id="nom" placeholder="Mariage de Camille et Léo"></label>
-    <div class="two"><label class="f">Date<input type="date" id="date" value="${today()}"></label><label class="f">Lieu<input type="text" id="lieu" placeholder="Mortagne-au-Perche"></label></div>
-    <fieldset><legend>Utilisations demandées</legend><div class="checks">${u}</div></fieldset>
-    <fieldset><legend>Durée</legend><div class="seg">${d}</div></fieldset>
-    <fieldset><legend>Diffusion</legend><div class="seg"><label><input type="radio" name="zone" value="France" checked>France</label><label><input type="radio" name="zone" value="Monde">Monde entier</label></div></fieldset>
-    <fieldset><legend>Contrepartie</legend><div class="seg"><label><input type="radio" name="prix" value="gratuit" checked>Gratuite</label><label><input type="radio" name="prix" value="paye">Rémunérée</label></div>
-      <label class="f" id="mwrap" hidden style="margin-top:10px">Montant en euros<input type="number" id="montant" min="0" step="1" inputmode="numeric" placeholder="50"></label></fieldset>
-    <p class="missing" id="miss"></p>
-    <button class="btn" type="submit" style="width:100%">Créer la séance</button>
-  </form></section>`;
+function vForm() {
+  const uses = USES.map(([k, l], i) => sw('uses', k, i < 3, l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('');
+  return {
+    top: { l: backLink('#accueil', 'Annuler'), mid: 'Nouvelle séance' },
+    body: `<h1 class="large">Nouvelle séance</h1><p class="sub">Chaque personne pourra refuser une utilisation au moment de signer.</p>
+    <form id="f" novalidate>
+      <p class="section">Vous</p><div class="group">
+        <label class="field"><span>Photographe ou structure</span><input type="text" id="structure" value="${esc(prefs.get('structure'))}" placeholder="Studio du Perche" autocomplete="organization"></label>
+        <label class="field"><span>E-mail pour retirer son accord</span><input type="email" id="email" value="${esc(prefs.get('email'))}" placeholder="contact@exemple.fr" autocomplete="email"></label></div>
+      <p class="section">Séance</p><div class="group">
+        <label class="field"><span>Nom</span><input type="text" id="nom" placeholder="Mariage de Camille et Léo"></label>
+        <div class="two"><label class="field"><span>Date</span><input type="date" id="date" value="${today()}"></label><label class="field"><span>Lieu</span><input type="text" id="lieu" placeholder="Mortagne-au-Perche"></label></div></div>
+      <p class="section">Utilisations demandées</p><div class="group">${uses}</div>
+      <p class="section">Conditions</p><div class="group">
+        <span class="seg-title">Durée</span>${seg('duree', DUREES, '5')}
+        <span class="seg-title">Diffusion</span>${seg('zone', [['France', 'France'], ['Monde', 'Monde entier']], 'France')}
+        <span class="seg-title">Contrepartie</span>${seg('prix', [['gratuit', 'Gratuite'], ['paye', 'Rémunérée']], 'gratuit')}
+        <label class="field" id="mwrap" hidden><span>Montant en euros</span><input type="number" id="montant" min="0" step="1" inputmode="numeric" placeholder="50"></label></div>
+    </form>`,
+    dock: `<p class="hint" id="miss"></p><button class="btn" id="create">Créer la séance</button>`
+  };
 }
-function seance(id) {
-  const s = seanceOf(id); if (!s) return home();
-  const share = canShareFiles();
-  const list = signsOf(id).map(p => `<div class="item"><div><div class="who">${esc(p.nom)}${p.mineur ? ' <span class="meta">pour ' + esc(p.enfant) + '</span>' : ''}</div><div class="meta">${esc(frStamp(p.at))} · ${p.uses.length}/${s.uses.length} utilisation${s.uses.length > 1 ? 's' : ''} acceptée${p.uses.length > 1 ? 's' : ''}</div></div>
-  <div class="row"><a class="btn ghost small" href="#doc-${p.id}">Voir</a><button class="btn small" data-pdf="${p.id}" data-mode="${share ? 'share' : 'dl'}">PDF</button></div></div>`).join('');
-  const uses = USES.filter(u => s.uses.includes(u[0])).map(u => u[1].split(' (')[0]).join(', ');
-  return `<section class="view"><a class="back" href="#accueil">← Séances</a>
-  <h1>${esc(s.nom)}</h1><p class="lead">${esc(frDate(s.date))}${s.lieu ? ' · ' + esc(s.lieu) : ''} · ${esc(uses)} · ${dureeLabel(s.duree)}</p>
-  <div class="row" style="margin-bottom:24px"><a class="btn" href="#signer-${s.id}">Faire signer quelqu'un</a></div>
-  <h2>Signatures</h2><div class="list">${list || '<div class="empty">Personne n\'a encore signé.</div>'}</div>
-  <p class="note"><button class="btn danger small" id="del">Supprimer la séance et ses autorisations</button></p></section>`;
+function vSeance(id) {
+  const s = seanceOf(id); if (!s) return vHome();
+  const list = signsOf(id).map(p => {
+    const all = p.uses.length === s.uses.length;
+    return `<a class="cell tap" href="#doc-${p.id}"><span class="av round">${esc(initials(p.nom))}</span><span class="grow"><span class="t">${esc(p.nom)}</span><span class="m">${p.mineur ? 'pour ' + esc(p.enfant) + ' · ' : ''}${esc(new Date(p.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))}</span></span><span class="badge ${all ? 'b-ok' : 'b-part'}">${all ? 'Tout accepté' : p.uses.length + ' sur ' + s.uses.length}</span>${I.chev}</a>`;
+  }).join('');
+  const chips = [frDate(s.date), s.lieu, dureeLabel(s.duree), s.zone === 'Monde' ? 'Monde entier' : 'France', s.prix === 'paye' ? s.montant + ' €' : 'Gratuite'].filter(Boolean);
+  const uses = USES.filter(u => s.uses.includes(u[0])).map(u => u[1].split(' (')[0]);
+  const n = signsOf(id).length;
+  return {
+    top: { l: backLink('#accueil', 'Séances'), mid: s.nom },
+    body: `<h1 class="large">${esc(s.nom)}</h1><div class="chips" style="margin-top:10px">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+      <p class="section">Demandé : ${esc(uses.join(', '))}</p>
+      <p class="section">${n} signature${n > 1 ? 's' : ''}</p>
+      ${n ? `<div class="group">${list}</div>` : '<div class="group"><div class="cell"><span class="m">Personne n\'a encore signé. Touchez « Faire signer » et tendez le téléphone.</span></div></div>'}
+      <p class="section">&nbsp;</p><div class="group"><button class="cell tap danger" id="del">Supprimer la séance</button></div>`,
+    dock: `<a class="btn" href="#signer-${s.id}">${I.pen}Faire signer quelqu'un</a>`
+  };
 }
-function signer(id) {
-  const s = seanceOf(id); if (!s) return home();
-  const u = USES.filter(x => s.uses.includes(x[0])).map(([k, l]) => `<label class="check"><input type="checkbox" name="puses" value="${k}" checked>${esc(l)}</label>`).join('');
-  return `<section class="view"><button class="back btn ghost small" id="quit" type="button">Terminer</button><h1>Autorisation</h1><p class="lead">${esc(s.structure)} vous demande votre accord pour utiliser les photos de « ${esc(s.nom)} ».</p>
-  <div class="split"><form id="g" class="panel" novalidate>
-    <label class="f">Votre nom et prénom<input type="text" id="pnom" autocomplete="name" placeholder="Camille Martin"></label>
-    <label class="check" style="margin-bottom:14px"><input type="checkbox" id="mineur">La personne photographiée est mineure</label>
-    <label class="f" id="ewrap" hidden>Nom de l'enfant<input type="text" id="penf" placeholder="Léo Martin"></label>
-    <fieldset><legend>J'accepte ces utilisations</legend><div class="checks">${u}</div></fieldset>
-    <label class="f">Votre e-mail <small>facultatif</small><input type="email" id="pmail" autocomplete="email" placeholder="camille@exemple.fr"></label>
-    <span class="legend">Signez avec le doigt</span>
-    <div class="sig" id="sig"><div class="line"></div><canvas id="pad" aria-label="Zone de signature"></canvas><span class="hint" id="hint">Signez ici</span></div>
-    <div class="row" style="justify-content:flex-end;margin:8px 0 14px"><button type="button" class="btn ghost small" id="clear">Effacer</button></div>
-    <label class="check" style="margin-bottom:12px"><input type="checkbox" id="lu">J'ai lu l'autorisation et je la signe</label>
-    <p class="missing" id="miss2"></p>
-    <button class="btn" type="submit" id="go" style="width:100%">Signer</button>
-  </form><div id="live"></div></div></section>`;
+
+/* signature en trois étapes, brouillon gardé en mémoire */
+let draft = null;
+function vSigner(id) {
+  const s = seanceOf(id); if (!s) return vHome();
+  if (!draft || draft.seance !== id) draft = { seance: id, step: 1, nom: '', mineur: false, enfant: '', email: '', uses: s.uses.slice(), sig: null, lu: false };
+  const prog = `<div class="progress">${[1, 2, 3].map(i => `<i class="${i <= draft.step ? 'on' : ''}"></i>`).join('')}</div>`;
+  const top = { l: draft.step === 1 ? '<button class="nav" id="quit">Terminer</button>' : `<button class="nav" id="prev">${I.back}Retour</button>`, mid: 'Étape ' + draft.step + ' sur 3' };
+  if (draft.step === 1) return {
+    top, body: `${prog}<h1 class="ask">Qui signe ?</h1><p class="sub">${esc(s.structure)} vous demande votre accord pour les photos de « ${esc(s.nom)} ».</p>
+    <div class="group"><label class="field"><span>Nom et prénom</span><input type="text" id="pnom" autocomplete="name" placeholder="Camille Martin" value="${esc(draft.nom)}"></label>
+    ${sw('mineur', '1', draft.mineur, 'Je signe pour un enfant', 'en tant que parent ou tuteur')}
+    <label class="field" id="ewrap" ${draft.mineur ? '' : 'hidden'}><span>Nom de l'enfant</span><input type="text" id="penf" placeholder="Léo Martin" value="${esc(draft.enfant)}"></label></div>
+    <p class="section">Facultatif</p><div class="group"><label class="field"><span>Votre e-mail</span><input type="email" id="pmail" autocomplete="email" placeholder="camille@exemple.fr" value="${esc(draft.email)}"></label></div>`,
+    dock: `<p class="hint" id="miss"></p><button class="btn" id="next">Continuer</button>`
+  };
+  if (draft.step === 2) {
+    const cond = [dureeLabel(s.duree), s.zone === 'Monde' ? 'Monde entier' : 'France', s.prix === 'paye' ? s.montant + ' €' : 'Gratuit'];
+    return {
+      top, body: `${prog}<h1 class="ask">Ce que vous acceptez</h1><p class="sub">Désactivez ce que vous refusez. ${draft.mineur ? 'Il s\'agit des photos de ' + esc(draft.enfant) + '.' : ''}</p>
+      <div class="group">${USES.filter(u => s.uses.includes(u[0])).map(([k, l]) => sw('puses', k, draft.uses.includes(k), l.split(' (')[0], l.includes('(') ? l.split('(')[1].replace(')', '') : '')).join('')}</div>
+      <p class="section">Conditions</p><div class="chips" style="margin:0">${cond.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>`,
+      dock: `<p class="hint" id="miss"></p><button class="btn" id="next">Continuer</button>`
+    };
+  }
+  return {
+    top, body: `${prog}<div class="split"><div><h1 class="ask">Lire et signer</h1><p class="sub">Relisez l'autorisation, puis signez avec le doigt.</p>
+      <div class="pad" id="padbox"><div class="base"></div><span class="x">×</span><canvas id="pad" aria-label="Zone de signature"></canvas><span class="ph">Signez ici</span><button type="button" class="clear" id="clear">Effacer</button></div>
+      <div class="group" style="margin-top:14px">${sw('lu', '1', draft.lu, "J'ai lu et j'accepte", '')}</div></div>
+      <div class="stick"><p class="section">Le document</p>${sheetHTML(s, draft, false)}</div></div>`,
+    dock: `<p class="hint" id="miss"></p><button class="btn" id="sign">Signer</button>`
+  };
 }
-function signed(pid, fresh) {
-  const p = state.signs.find(x => x.id === pid); if (!p) return home(); const s = seanceOf(p.seance);
-  const share = canShareFiles();
-  return `<section class="view">${fresh ? '' : `<a class="back" href="#seance-${s.id}">← ${esc(s.nom)}</a>`}
-  <div class="split"><div class="done panel"><span class="light" aria-hidden="true"></span><h1 style="font-size:32px">${fresh ? 'Feu vert' : 'Autorisation'}</h1><p class="lead" style="margin-inline:auto">Autorisation de ${esc(p.nom)} enregistrée sur cet appareil.</p>
-  <div class="row" style="justify-content:center">${share ? `<button class="btn" data-pdf="${p.id}" data-mode="share">Envoyer le PDF</button>` : ''}<button class="btn ${share ? 'ghost' : ''}" data-pdf="${p.id}" data-mode="dl">Télécharger le PDF</button></div>
-  ${fresh ? `<div class="row" style="justify-content:center;margin-top:12px"><a class="btn ghost" href="#signer-${s.id}">Personne suivante</a><a class="btn ghost" href="#seance-${s.id}">Terminer</a></div>` : `<p class="note"><button class="btn danger small" id="delsign">Supprimer cette autorisation</button></p>`}</div>
-  <div>${sheetHTML(s, p, true)}</div></div></section>`;
+function vDone(pid, fresh) {
+  const p = state.signs.find(x => x.id === pid); if (!p) return vHome(); const s = seanceOf(p.seance);
+  const share = canShareFiles(), first = p.nom.split(/\s+/)[0];
+  const pdfBtns = `${share ? `<button class="btn" data-pdf="${p.id}" data-mode="share">${I.share}Envoyer le PDF</button>` : ''}<button class="btn ${share ? 'plain' : ''}" data-pdf="${p.id}" data-mode="dl">Télécharger le PDF</button>`;
+  if (fresh) return {
+    top: { mid: '' },
+    body: `<div class="ok view"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="halo" cx="60" cy="60" r="58"/><circle class="disc" cx="60" cy="60" r="44"/><path class="tick" d="M41 61l13 13 26-28"/></svg>
+      <h1>Feu vert</h1><p class="sub" style="margin:0 auto 18px;max-width:30ch">Merci ${esc(first)}, votre autorisation est enregistrée.</p></div>
+      <div style="display:grid;gap:10px">${pdfBtns}</div>`,
+    dock: `<div class="duo"><a class="btn plain" href="#seance-${s.id}">Terminer</a><a class="btn soft" href="#signer-${s.id}" id="nextp">Personne suivante</a></div>`
+  };
+  return {
+    top: { l: backLink('#seance-' + s.id, s.nom), mid: p.nom },
+    body: `<h1 class="large">${esc(p.nom)}</h1><div class="chips" style="margin-top:10px"><span class="chip">${esc(frStamp(p.at))}</span>${p.email ? `<span class="chip">${esc(p.email)}</span>` : ''}</div>
+      <p class="section">Document signé</p>${sheetHTML(s, p, true)}
+      <p class="section">&nbsp;</p><div class="group"><button class="cell tap danger" id="delsign">Supprimer cette autorisation</button></div>`,
+    dock: `<div class="${share ? 'duo' : ''}">${share ? `<button class="btn plain" data-pdf="${p.id}" data-mode="dl" aria-label="Télécharger">PDF</button><button class="btn" data-pdf="${p.id}" data-mode="share">${I.share}Envoyer le PDF</button>` : `<button class="btn" data-pdf="${p.id}" data-mode="dl">Télécharger le PDF</button>`}</div>`
+  };
 }
-function reglages() {
-  return `<section class="view prose"><a class="back" href="#accueil">← Séances</a><h1>Réglages</h1>
-  <h2>Sauvegarde</h2><p>Vos autorisations sont rangées dans ce téléphone. Faites une sauvegarde de temps en temps et gardez-la ailleurs (ordinateur, cloud). Elle sert aussi à changer de téléphone.</p>
-  <div class="row"><button class="btn" id="export">Exporter une sauvegarde</button><label class="btn ghost" for="imp">Importer une sauvegarde</label><input type="file" id="imp" accept="application/json,.json" hidden></div>
-  <p class="meta" id="usage" style="margin-top:10px"></p>
-  <h2>Confidentialité</h2><p>Feu vert ne crée pas de compte et n'envoie rien sur internet : les noms, e-mails et signatures restent sur cet appareil. Le photographe ou la structure qui fait signer est responsable de ces données et doit les supprimer à la fin de la durée de l'autorisation.</p>
-  <h2>Valeur du document</h2><p>La signature au doigt est une signature électronique simple : elle a une valeur de preuve, renforcée par la date, l'heure et le détail des utilisations acceptées. Le texte est un modèle à adapter si besoin ; il ne remplace pas un conseil juridique.</p>
-  <p class="note">Feu vert ${VERSION}. Génération des PDF : jsPDF (licence MIT).</p></section>`;
+function vReglages() {
+  return {
+    top: { l: backLink('#accueil', 'Séances'), mid: 'Réglages' },
+    body: `<h1 class="large">Réglages</h1>
+    <p class="section">Sauvegarde</p><div class="group">
+      <button class="cell tap" id="export"><span class="grow"><span class="t">Exporter une sauvegarde</span><span class="m">Un fichier avec toutes vos autorisations</span></span>${I.chev}</button>
+      <label class="cell tap" for="imp"><span class="grow"><span class="t">Importer une sauvegarde</span><span class="m">Pour changer de téléphone</span></span>${I.chev}</label>
+      <input type="file" id="imp" accept="application/json,.json" hidden></div>
+    <p class="note" id="usage"></p>
+    <p class="section">Confidentialité</p><div class="group prose" style="padding:14px 0 8px"><p>Feu vert ne crée pas de compte et n'envoie rien sur internet : noms, e-mails et signatures restent sur ce téléphone. Vous êtes responsable de ces données ; supprimez-les à la fin de la durée de l'autorisation.</p></div>
+    <p class="section">Valeur du document</p><div class="group prose" style="padding:14px 0 8px"><p>La signature au doigt est une signature électronique simple : elle a une valeur de preuve, renforcée par la date, l'heure et le détail des utilisations acceptées. Le texte est un modèle ; il ne remplace pas un conseil juridique.</p></div>
+    <p class="note">Feu vert ${VERSION} · PDF générés avec jsPDF (licence MIT).</p>`,
+    dock: ''
+  };
 }
 
 /* ---------- signature ---------- */
 const pad = { dirty: false, data: () => null };
 function setupPad() {
-  const c = $('#pad'), box = $('#sig'); let ctx, drawing = false, last = null;
+  const c = $('#pad'), box = $('#padbox'); let ctx, drawing = false, last = null;
   const size = () => {
     const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1;
     c.width = Math.round(r.width * k); c.height = Math.round(r.height * k); ctx = c.getContext('2d'); ctx.scale(k, k);
-    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#1B2A6B';
-    pad.dirty = false; box.classList.remove('on'); $('#hint').hidden = false; updSign();
+    ctx.lineWidth = 2.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#1B2A6B';
+    pad.dirty = false; box.classList.remove('on'); updSign();
   };
   const pt = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  c.addEventListener('pointerdown', e => { e.preventDefault(); drawing = true; last = pt(e); c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.arc(last.x, last.y, 1.2, 0, 7); ctx.fill(); });
+  c.addEventListener('pointerdown', e => { e.preventDefault(); drawing = true; last = pt(e); c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.arc(last.x, last.y, 1.3, 0, 7); ctx.fill(); });
   c.addEventListener('pointermove', e => {
     if (!drawing) return; e.preventDefault(); const q = pt(e);
-    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(q.x, q.y); ctx.stroke(); last = q;
-    if (!pad.dirty) { pad.dirty = true; box.classList.add('on'); $('#hint').hidden = true; updSign(); }
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.quadraticCurveTo(last.x, last.y, (last.x + q.x) / 2, (last.y + q.y) / 2); ctx.lineTo(q.x, q.y); ctx.stroke(); last = q;
+    if (!pad.dirty) { pad.dirty = true; box.classList.add('on'); updSign(); }
   });
   const end = () => { drawing = false; };
   c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
@@ -227,86 +290,110 @@ function setupPad() {
   pad.data = () => { if (!pad.dirty) return null; const o = document.createElement('canvas'), w = 600; o.width = w; o.height = Math.round(w * c.height / c.width); o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o.toDataURL('image/png'); };
   new ResizeObserver(() => { if (!pad.dirty) size(); }).observe(box); size();
 }
-function currentSign() { return { nom: $('#pnom').value.trim(), mineur: $('#mineur').checked, enfant: $('#penf').value.trim(), uses: [...document.querySelectorAll('input[name=puses]:checked')].map(i => i.value), sig: null }; }
+function readStep() {
+  if (!draft) return;
+  if (draft.step === 1) { draft.nom = $('#pnom').value.trim(); draft.mineur = $('input[name=mineur]').checked; draft.enfant = $('#penf').value.trim(); draft.email = $('#pmail').value.trim(); $('#ewrap').hidden = !draft.mineur; }
+  if (draft.step === 2) draft.uses = [...document.querySelectorAll('input[name=puses]:checked')].map(i => i.value);
+  if (draft.step === 3) draft.lu = $('input[name=lu]').checked;
+}
+function missing() {
+  const m = [];
+  if (draft.step === 1) { if (!draft.nom) m.push('votre nom'); if (draft.mineur && !draft.enfant) m.push("le nom de l'enfant"); }
+  if (draft.step === 3) { if (!pad.dirty) m.push('la signature'); if (!draft.lu) m.push('la case « J\'ai lu »'); }
+  return m;
+}
 function updSign() {
-  const s = seanceOf(curRoute().slice(7)); if (!s || !$('#pnom')) return;
-  const p = currentSign(); $('#ewrap').hidden = !p.mineur; $('#live').innerHTML = sheetHTML(s, p, false);
-  const miss = []; if (!p.nom) miss.push('votre nom'); if (p.mineur && !p.enfant) miss.push("le nom de l'enfant"); if (!pad.dirty) miss.push('la signature'); if (!$('#lu').checked) miss.push('la case de lecture');
-  $('#miss2').textContent = miss.length ? 'Il manque : ' + miss.join(', ') + '.' : ''; $('#go').disabled = miss.length > 0;
+  if (!draft || !$('#miss')) return; readStep();
+  const m = missing(), b = $('#next') || $('#sign');
+  if (b) b.disabled = m.length > 0;
+  $('#miss').textContent = m.length ? 'Il manque ' + m.join(' et ') + '.' : (draft.step === 2 && !draft.uses.length ? 'Vous refusez toutes les utilisations.' : '');
 }
 
 /* ---------- routeur ---------- */
 const curRoute = () => (location.hash || '#accueil').slice(1);
 function route() {
-  const h = curRoute(); let html;
-  if (h === 'nouvelle') html = form();
-  else if (h === 'reglages') html = reglages();
-  else if (h.startsWith('seance-')) html = seance(h.slice(7));
-  else if (h.startsWith('signer-')) html = signer(h.slice(7));
-  else if (h.startsWith('ok-')) html = signed(h.slice(3), true);
-  else if (h.startsWith('doc-')) html = signed(h.slice(4), false);
-  else html = home();
-  $('#app').innerHTML = html; window.scrollTo(0, 0); bind(h);
+  const h = curRoute(); let v;
+  if (h === 'nouvelle') v = vForm();
+  else if (h === 'reglages') v = vReglages();
+  else if (h.startsWith('seance-')) v = vSeance(h.slice(7));
+  else if (h.startsWith('signer-')) v = vSigner(h.slice(7));
+  else if (h.startsWith('ok-')) v = vDone(h.slice(3), true);
+  else if (h.startsWith('doc-')) v = vDone(h.slice(4), false);
+  else v = vHome();
+  if (!h.startsWith('signer-')) draft = null;
+  $('#topin').innerHTML = `<div class="l">${v.top.l || ''}</div><div class="mid">${esc(v.top.mid || '')}</div><div class="r">${v.top.r || ''}</div>`;
+  $('#app').innerHTML = `<div class="wrap ${h.startsWith('signer-') && draft && draft.step === 3 ? 'wide' : ''} view">${v.body}</div>`;
+  $('#dock').innerHTML = v.dock ? `<div class="dock"><div class="wrap">${v.dock}</div></div>` : '';
+  window.scrollTo(0, 0); onScroll(); bind(h);
 }
+function onScroll() { $('#top').classList.toggle('scrolled', scrollY > 36); }
 function twoTap(btn, label, fn) { btn.onclick = () => { if (btn.dataset.sure) fn(); else { btn.dataset.sure = 1; btn.textContent = label; } }; }
 function bind(h) {
   document.querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => deliver(b.dataset.pdf, b.dataset.mode));
   const inst = $('#install'); if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; route(); };
   const noi = $('#noinst'); if (noi) noi.onclick = () => { prefs.set('hideInstall', '1'); route(); };
+
   const f = $('#f');
   if (f) {
     f.addEventListener('change', () => { $('#mwrap').hidden = f.querySelector('input[name=prix]:checked').value !== 'paye'; });
-    f.addEventListener('submit', async e => {
-      e.preventDefault();
+    $('#create').onclick = async () => {
       const v = id => $('#' + id).value.trim(), uses = [...f.querySelectorAll('input[name=uses]:checked')].map(i => i.value), miss = [];
-      if (!v('structure')) miss.push('votre nom'); if (!/^\S+@\S+\.\S+$/.test(v('email'))) miss.push('un e-mail valide'); if (!v('nom')) miss.push('le nom de la séance'); if (!uses.length) miss.push('au moins une utilisation');
+      if (!v('structure')) miss.push('votre nom'); if (!/^\S+@\S+\.\S+$/.test(v('email'))) miss.push('un e-mail valide'); if (!v('nom')) miss.push('le nom de la séance'); if (!uses.length) miss.push('une utilisation');
       const prix = f.querySelector('input[name=prix]:checked').value; if (prix === 'paye' && !v('montant')) miss.push('le montant');
-      if (miss.length) { $('#miss').textContent = 'Il manque : ' + miss.join(', ') + '.'; return; }
+      if (miss.length) { $('#miss').textContent = 'Il manque ' + miss.join(', ') + '.'; return; }
       prefs.set('structure', v('structure')); prefs.set('email', v('email'));
       const s = { id: uid(), created: Date.now(), structure: v('structure'), email: v('email'), nom: v('nom'), date: v('date') || today(), lieu: v('lieu'), uses, duree: f.querySelector('input[name=duree]:checked').value, zone: f.querySelector('input[name=zone]:checked').value, prix, montant: v('montant') };
       try { await putSeance(s); location.hash = 'seance-' + s.id; } catch (err) { toast("Impossible d'enregistrer sur cet appareil."); }
-    });
+    };
   }
   const del = $('#del');
-  if (del) twoTap(del, 'Confirmer : tout supprimer', async () => {
+  if (del) twoTap(del, 'Toucher encore pour tout supprimer', async () => {
     const id = h.slice(7);
     for (const p of signsOf(id)) await DB.del('signs', p.id);
     await DB.del('seances', id);
     state.signs = state.signs.filter(x => x.seance !== id); state.seances = state.seances.filter(s => s.id !== id);
-    location.hash = 'accueil';
+    location.hash = 'accueil'; toast('Séance supprimée.');
   });
   const ds = $('#delsign');
-  if (ds) twoTap(ds, 'Confirmer la suppression', async () => {
+  if (ds) twoTap(ds, 'Toucher encore pour supprimer', async () => {
     const pid = h.slice(4), p = state.signs.find(x => x.id === pid);
-    await DB.del('signs', pid); state.signs = state.signs.filter(x => x.id !== pid); location.hash = 'seance-' + p.seance;
+    await DB.del('signs', pid); state.signs = state.signs.filter(x => x.id !== pid); location.hash = 'seance-' + p.seance; toast('Autorisation supprimée.');
   });
-  const g = $('#g');
-  if (g) {
-    setupPad(); g.addEventListener('input', updSign); g.addEventListener('change', updSign); updSign();
-    twoTap($('#quit'), 'Confirmer : terminer', () => { location.hash = 'seance-' + h.slice(7); });
-    g.addEventListener('submit', async e => {
-      e.preventDefault(); if ($('#go').disabled) return;
-      const s = seanceOf(h.slice(7));
-      const p = Object.assign(currentSign(), { id: uid(), seance: s.id, email: $('#pmail').value.trim(), sig: pad.data(), at: Date.now() });
-      try { await putSign(p); location.hash = 'ok-' + p.id; } catch (err) { toast("Impossible d'enregistrer la signature sur cet appareil."); }
-    });
+  const np = $('#nextp'); if (np) np.onclick = () => { draft = null; };
+
+  $('#app').oninput = null; $('#app').onchange = null;
+  if (h.startsWith('signer-') && draft) {
+    const app = $('#app');
+    app.oninput = updSign; app.onchange = updSign;
+    if (draft.step === 3) setupPad();
+    updSign();
+    const q = $('#quit'); if (q) twoTap(q, 'Confirmer', () => { draft = null; location.hash = 'seance-' + h.slice(7); });
+    const pv = $('#prev'); if (pv) pv.onclick = () => { readStep(); draft.step--; route(); };
+    const nx = $('#next'); if (nx) nx.onclick = () => { readStep(); if (missing().length) return; draft.step++; route(); };
+    const sg = $('#sign');
+    if (sg) sg.onclick = async () => {
+      readStep(); if (missing().length) return;
+      const p = { id: uid(), seance: draft.seance, nom: draft.nom, mineur: draft.mineur, enfant: draft.enfant, email: draft.email, uses: draft.uses.slice(), sig: pad.data(), at: Date.now() };
+      try { await putSign(p); draft = null; location.hash = 'ok-' + p.id; } catch (err) { toast("Impossible d'enregistrer la signature."); }
+    };
   }
+
   const ex = $('#export');
   if (ex) {
-    ex.onclick = () => downloadBlob(new Blob([JSON.stringify({ app: 'feu-vert', version: 1, exported: Date.now(), ...state })], { type: 'application/json' }), `feu-vert-sauvegarde-${today()}.json`);
+    ex.onclick = () => { downloadBlob(new Blob([JSON.stringify({ app: 'feu-vert', version: 1, exported: Date.now(), ...state })], { type: 'application/json' }), `feu-vert-sauvegarde-${today()}.json`); toast('Sauvegarde exportée.'); };
     $('#imp').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       try {
         const data = JSON.parse(await file.text());
         if (data.app !== 'feu-vert' || !Array.isArray(data.seances) || !Array.isArray(data.signs)) throw new Error('format');
         let n = 0;
-        for (const s of data.seances) if (s && typeof s.id === 'string' && !seanceOf(s.id)) { await putSeance(s); }
+        for (const s of data.seances) if (s && typeof s.id === 'string' && !seanceOf(s.id)) await putSeance(s);
         for (const p of data.signs) if (p && typeof p.id === 'string' && !state.signs.some(x => x.id === p.id) && typeof p.sig === 'string' && p.sig.startsWith('data:image/png')) { await putSign(p); n++; }
         toast(`${n} autorisation${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}.`);
       } catch (err) { toast("Ce fichier n'est pas une sauvegarde Feu vert."); }
       e.target.value = '';
     };
-    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(r => { const u = $('#usage'); if (u) u.textContent = `${state.signs.length} autorisation${state.signs.length > 1 ? 's' : ''} sur cet appareil · ${(r.usage / 1048576).toFixed(1)} Mo utilisés.`; });
+    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(r => { const u = $('#usage'); if (u) u.textContent = `${state.signs.length} autorisation${state.signs.length > 1 ? 's' : ''} sur ce téléphone · ${(r.usage / 1048576).toFixed(1)} Mo utilisés.`; });
   }
 }
 
@@ -316,11 +403,11 @@ function bind(h) {
     await DB.open();
     state.seances = await DB.all('seances'); state.signs = await DB.all('signs');
   } catch (e) {
-    $('#app').innerHTML = '<div class="empty">Ce navigateur bloque le stockage (navigation privée ?). Ouvrez Feu vert normalement pour l\'utiliser.</div>';
+    $('#app').innerHTML = '<div class="wrap"><div class="empty">Ce navigateur bloque le stockage (navigation privée ?). Ouvrez Feu vert normalement pour l\'utiliser.</div></div>';
     return;
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  addEventListener('hashchange', route); route();
+  addEventListener('hashchange', route); addEventListener('scroll', onScroll, { passive: true }); route();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 })();
