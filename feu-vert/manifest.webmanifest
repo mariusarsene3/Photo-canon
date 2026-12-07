@@ -1,14 +1,14 @@
 {
-  "name": "Feu vert – Droit à l'image",
-  "short_name": "Feu vert",
+  "name": "Autorisations photo",
+  "short_name": "Autorisations",
   "description": "Faites signer des autorisations de droit à l'image sur votre téléphone et gardez le PDF.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F2F4F1",
-  "theme_color": "#F2F4F1",
+  "background_color": "#F2F2F7",
+  "theme_color": "#F2F2F7",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
